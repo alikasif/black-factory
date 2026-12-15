@@ -1,0 +1,4 @@
+# Same version as image/Dockerfile.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
