@@ -8,7 +8,8 @@ from black_factory.sandbox.container import CommandResult, Sandbox, SandboxError
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
 
-REPO = Path(__file__).parents[2]
+# A fixed copy of the sample app, so that tickets for the real one break no test.
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 PASSES = """mod common;
 
@@ -37,7 +38,7 @@ fn broken() {
 
 def app_with_done_test(tmp_path: Path, source: str) -> Path:
     work = tmp_path / "notes-api"
-    copy_app_out(REPO, "notes-api", work)
+    copy_app_out(FIXTURES, "notes-api", work)
     (work / "tests" / "done_7.rs").write_text(source, newline="\n")
     return work
 
@@ -91,7 +92,7 @@ def test_checks_cover_format_lint_and_tests(
 
 def test_a_build_of_abandoned_code_is_not_reused(tmp_path: Path) -> None:
     attempt = tmp_path / "first" / "notes-api"
-    copy_app_out(REPO, "notes-api", attempt)
+    copy_app_out(FIXTURES, "notes-api", attempt)
     main = attempt / "src" / "main.rs"
     route = 'Router::new().route("/notes", get(async || "[]"))'
     main.write_text(main.read_text().replace("Router::new()", route), newline="\n")
@@ -100,7 +101,7 @@ def test_a_build_of_abandoned_code_is_not_reused(tmp_path: Path) -> None:
         assert run_done_test(sandbox, 7) == DoneTest.PASSES
 
     again = tmp_path / "second" / "notes-api"
-    copy_app_out(REPO, "notes-api", again)
+    copy_app_out(FIXTURES, "notes-api", again)
     (again / "tests" / "done_7.rs").write_text(FAILS, newline="\n")
     with Sandbox(again, network=True) as sandbox:
         assert run_done_test(sandbox, 7) == DoneTest.FAILS
