@@ -1,0 +1,6 @@
+name: Fake
+on: pull_request
+jobs:
+  go-ahead:
+    runs-on: ubuntu-24.04
+    steps: [{run: "true"}]
