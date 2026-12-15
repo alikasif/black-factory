@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import TracebackType
 from typing import Any, Self
 
+from black_factory.sandbox.container import HOST_NAME, listen_address
+
 Reply = dict[str, Any]
 
 
@@ -40,8 +42,8 @@ class FakeModel:
         self._replies = list(replies)
         self._delay_s = delay_s
         self._on_request = on_request
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
-        self.url = f"http://host.docker.internal:{self._server.server_port}"
+        self._server = ThreadingHTTPServer((listen_address(), 0), self._handler())
+        self.url = f"http://{HOST_NAME}:{self._server.server_port}"
 
     def __enter__(self) -> Self:
         threading.Thread(target=self._server.serve_forever, daemon=True).start()

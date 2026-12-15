@@ -5,7 +5,6 @@ run. The server runs here, because only this machine may run docker commands.
 """
 
 import hmac
-import platform
 import posixpath
 import secrets
 import shlex
@@ -23,7 +22,7 @@ from starlette.datastructures import Headers
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from black_factory.sandbox.container import HOST_NAME, docker, run_in
+from black_factory.sandbox.container import HOST_NAME, listen_address, run_in
 
 _WORK = "/work"
 _COMMAND_TIMEOUT_S = 180  # also told to the agent, in ``ToolBox.run``
@@ -89,7 +88,7 @@ def serve_tools(container: str, tool_names: Sequence[str]) -> Generator[ToolAddr
         uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
     )
     with socket.socket() as listener:
-        listener.bind((_listen_address(), 0))
+        listener.bind((listen_address(), 0))
         port = listener.getsockname()[1]
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]})
         thread.start()
@@ -129,18 +128,6 @@ def _build_app(container: str, tool_names: Sequence[str]) -> ASGIApp:
         stateless_http=True,
         transport_security=TransportSecuritySettings(allowed_hosts=[f"{HOST_NAME}:*"]),
     )
-
-
-def _listen_address() -> str:
-    """An address containers can reach but the home network cannot.
-
-    Docker Desktop passes calls on to 127.0.0.1. Docker on Linux does not, so
-    there the server listens on Docker's own bridge.
-    """
-    if platform.system() != "Linux":
-        return "127.0.0.1"
-    gateway = "{{(index .IPAM.Config 0).Gateway}}"
-    return docker("network", "inspect", "bridge", "--format", gateway).strip()
 
 
 def _inside_work(path: str) -> str | None:

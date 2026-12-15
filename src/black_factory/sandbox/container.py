@@ -42,6 +42,18 @@ def build_image(tag: str, image_dir: Path) -> None:
     docker("build", "--quiet", "--tag", tag, *_same_user(), str(image_dir))
 
 
+def listen_address() -> str:
+    """An address containers can reach but the home network cannot.
+
+    Docker Desktop passes calls on to 127.0.0.1. Docker on Linux does not, so
+    there a server must listen on Docker's own bridge.
+    """
+    if sys.platform != "linux":
+        return "127.0.0.1"
+    gateway = "{{(index .IPAM.Config 0).Gateway}}"
+    return docker("network", "inspect", "bridge", "--format", gateway).strip()
+
+
 def _same_user() -> list[str]:
     """On Linux, only the user who owns a mounted folder can write to it."""
     if sys.platform != "win32":
