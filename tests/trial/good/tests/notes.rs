@@ -16,3 +16,10 @@ fn an_empty_text_is_refused() {
     assert_eq!(server.post("/notes", r#"{"text":"  "}"#), refused);
     assert_eq!(server.get("/notes"), (200, "[]".to_string()));
 }
+
+#[test]
+fn the_text_is_kept_exactly_as_sent() {
+    let server = common::start();
+    let kept = (201, r#"{"id":1,"text":" a "}"#.to_string());
+    assert_eq!(server.post("/notes", r#"{"text":" a "}"#), kept);
+}

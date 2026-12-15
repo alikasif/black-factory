@@ -24,7 +24,7 @@ from black_factory.sandbox.container import (
 from black_factory.sandbox.tool_server import ToolAddress, serve_tools
 
 OPENROUTER = "https://openrouter.ai"
-_TOOL_TIMEOUT_S = 660  # longer than the tool server's own limit for one command
+_TOOL_TIMEOUT_S = 240  # longer than the tool server's own limit for one command
 _START = "cat > /tmp/recipe.json && exec goose run --recipe /tmp/recipe.json"
 
 

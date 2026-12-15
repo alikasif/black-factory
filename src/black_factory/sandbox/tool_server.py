@@ -26,7 +26,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from black_factory.sandbox.container import HOST_NAME, docker, run_in
 
 _WORK = "/work"
-_COMMAND_TIMEOUT_S = 600
+_COMMAND_TIMEOUT_S = 180  # also told to the agent, in ``ToolBox.run``
 _FILE_TIMEOUT_S = 30
 _MAX_ANSWER = 20_000
 
@@ -38,7 +38,11 @@ class ToolBox:
         self._container = container
 
     def run(self, command: str) -> str:
-        """Run a bash command in /work, the app's folder. Returns its output."""
+        """Run a bash command in /work, the app's folder. Returns its output.
+
+        A command is stopped after 3 minutes. Stop every server you start: one
+        left running keeps a command such as `... | tail` waiting until then.
+        """
         result = run_in(self._container, command, _COMMAND_TIMEOUT_S)
         status = "timed out" if result.timed_out else f"exit code {result.exit_code}"
         return _cut(f"{result.output}[{status}]")
