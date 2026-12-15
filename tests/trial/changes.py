@@ -101,10 +101,11 @@ CHANGES = (
                 _EMPTY_TEST
                 + """
 #[test]
-fn the_text_is_kept_exactly_as_sent() {
+fn a_refused_note_uses_up_no_id() {
     let server = common::start();
-    let kept = (201, r#"{"id":1,"text":" a "}"#.to_string());
-    assert_eq!(server.post("/notes", r#"{"text":" a "}"#), kept);
+    server.post("/notes", r#"{"text":""}"#);
+    let first = (201, r#"{"id":1,"text":"a"}"#.to_string());
+    assert_eq!(server.post("/notes", r#"{"text":"a"}"#), first);
 }
 """,
             ),

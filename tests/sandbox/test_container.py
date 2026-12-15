@@ -1,4 +1,5 @@
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -57,3 +58,27 @@ def test_errors_and_output_keep_their_order(tmp_path: Path) -> None:
         result = sandbox.run("echo one; echo two >&2; echo three", timeout_s=30)
 
     assert result.output.split() == ["one", "two", "three"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["sleep 40 & echo started", "timeout 1 bash -c 'sleep 40 & wait'; echo started"],
+    ids=["left running on purpose", "left behind by a stopped command"],
+)
+def test_a_process_left_running_does_not_hold_up_the_command(
+    tmp_path: Path, command: str
+) -> None:
+    with Sandbox(tmp_path, network=False) as sandbox:
+        started = time.monotonic()
+        result = sandbox.run(command, timeout_s=30)
+
+    assert result.output.strip().endswith("started")
+    assert time.monotonic() - started < 15
+
+
+def test_the_output_before_running_out_of_time_is_kept(tmp_path: Path) -> None:
+    with Sandbox(tmp_path, network=False) as sandbox:
+        result = sandbox.run("echo so far; (setsid sleep 40 | cat)", timeout_s=2)
+
+    assert result.timed_out
+    assert result.output.strip() == "so far"
