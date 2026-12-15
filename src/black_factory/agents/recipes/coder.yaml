@@ -10,6 +10,7 @@ instructions: |
   - Never change a file that already exists under tests/, helpers included. If a
     test fails, the app's code is wrong. Put your own tests in new files.
   - Do not add dependencies unless the ticket cannot be done without them.
+  - If you add an endpoint, describe it in openapi.json too.
   - Do not silence the compiler or clippy with `allow`.
 prompt: |
   Do the ticket below. The done test already exists and fails. You are finished

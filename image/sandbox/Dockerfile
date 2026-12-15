@@ -2,8 +2,11 @@
 # Keep the Rust version in step with apps/*/rust-toolchain.toml.
 FROM rust:1.100.1-slim-bookworm
 
+# On Linux this must be the user who owns the mounted work folder.
+ARG AGENT_UID=1000
+
 RUN rustup component add rustfmt clippy \
-    && useradd --create-home --uid 1000 agent \
+    && useradd --create-home --uid ${AGENT_UID} agent \
     && mkdir -p /home/agent/.cargo/registry /target /work \
     && chown -R agent:agent /home/agent/.cargo /target /work
 
