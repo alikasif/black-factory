@@ -5,6 +5,7 @@ description = "Software factory: tickets in, reviewed and verified Rust web apps
 requires-python = ">=3.13"
 dependencies = [
     "mcp==2.3.0",
+    "pydantic==2.14.4",
     "python-dotenv==1.2.4",
     "pyyaml==6.0.5",
     "uvicorn==0.57.0",
@@ -41,4 +42,4 @@ extend-select = ["I"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests"]
-search-path = ["src", "tests/agents"]
+search-path = ["src", "tests/agents", "tests/trial"]
