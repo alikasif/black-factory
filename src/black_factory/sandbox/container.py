@@ -7,10 +7,19 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-IMAGE = "black-factory-sandbox"
+SANDBOX_IMAGE = "black-factory-sandbox"
+GOOSE_IMAGE = "black-factory-goose"
+
+# What every container of the factory is started with.
+LOCKED_DOWN = [
+    *["--memory", "4g", "--cpus", "4", "--pids-limit", "512"],
+    *["--cap-drop", "ALL", "--security-opt", "no-new-privileges"],
+]
+# Lets a container reach servers on this machine as ``HOST_NAME``.
+HOST_NAME = "host.docker.internal"
+HOST_ACCESS = ["--add-host", f"{HOST_NAME}:host-gateway"]
+
 _WORK = "/work"
-_LIMITS = ["--memory", "4g", "--cpus", "4", "--pids-limit", "512"]
-_HARDENING = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]
 
 
 class SandboxError(Exception):
@@ -26,9 +35,9 @@ class CommandResult:
     timed_out: bool = False
 
 
-def build_image(image_dir: Path) -> None:
-    """Build the sandbox image from ``image_dir``; Docker reuses unchanged layers."""
-    _docker("build", "--quiet", "--tag", IMAGE, str(image_dir))
+def build_image(tag: str, image_dir: Path) -> None:
+    """Build image ``tag`` from ``image_dir``; Docker reuses unchanged layers."""
+    docker("build", "--quiet", "--tag", tag, str(image_dir))
 
 
 class Sandbox:
@@ -44,7 +53,7 @@ class Sandbox:
         self._network = network
 
     def __enter__(self) -> Self:
-        _docker(*self._run_args())
+        docker(*self._run_args())
         return self
 
     def __exit__(
@@ -53,34 +62,11 @@ class Sandbox:
         error: BaseException | None,
         trace: TracebackType | None,
     ) -> None:
-        _docker("rm", "--force", self.name)
+        docker("rm", "--force", self.name)
 
     def run(self, command: str, timeout_s: int) -> CommandResult:
         """Run ``command`` with bash in /work, with stderr merged into stdout."""
-        args = [
-            "docker",
-            "exec",
-            self.name,
-            "timeout",
-            "--kill-after=5",
-            str(timeout_s),
-            "bash",
-            "-c",
-            f"exec 2>&1\n{command}",
-        ]
-        done = subprocess.run(
-            args,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-        return CommandResult(
-            exit_code=done.returncode,
-            output=done.stdout + done.stderr,
-            timed_out=done.returncode in (124, 137),
-        )
+        return run_in(self.name, command, timeout_s)
 
     def _run_args(self) -> list[str]:
         cache = self._work.name
@@ -90,8 +76,7 @@ class Sandbox:
             "--init",
             "--name",
             self.name,
-            *_LIMITS,
-            *_HARDENING,
+            *LOCKED_DOWN,
             "--mount",
             f"type=bind,source={self._work},target={_WORK}",
             "--volume",
@@ -101,10 +86,43 @@ class Sandbox:
         ]
         if not self._network:
             args += ["--network", "none"]
-        return [*args, IMAGE, "sleep", "infinity"]
+        return [*args, SANDBOX_IMAGE, "sleep", "infinity"]
 
 
-def _docker(*args: str) -> str:
+def run_in(
+    name: str, command: str, timeout_s: int, stdin: str | None = None
+) -> CommandResult:
+    """Run ``command`` with bash in container ``name``; ``stdin`` is its input."""
+    args = [
+        "docker",
+        "exec",
+        *(["--interactive"] if stdin is not None else []),
+        name,
+        "timeout",
+        "--kill-after=5",
+        str(timeout_s),
+        "bash",
+        "-c",
+        f"exec 2>&1\n{command}",
+    ]
+    done = subprocess.run(
+        args,
+        input=stdin,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    return CommandResult(
+        exit_code=done.returncode,
+        output=done.stdout + done.stderr,
+        timed_out=done.returncode in (124, 137),
+    )
+
+
+def docker(*args: str) -> str:
+    """Run one docker command and return what it printed."""
     done = subprocess.run(
         ["docker", *args],
         check=False,

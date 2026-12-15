@@ -3,10 +3,20 @@ name = "black-factory"
 version = "0.1.0"
 description = "Software factory: tickets in, reviewed and verified Rust web apps out"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "mcp==2.3.0",
+    "python-dotenv==1.2.4",
+    "pyyaml==6.0.5",
+    "uvicorn==0.57.0",
+]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "pyrefly"]
+dev = [
+    "pytest",
+ "ruff",
+ "pyrefly",
+ "types-pyyaml>=6.0.12.20261206",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -17,7 +27,11 @@ packages = ["src/black_factory"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["docker: needs the Docker engine"]
+markers = [
+    "docker: needs the Docker engine",
+    "live: calls a paid model; run with -m live",
+]
+addopts = "-m 'not live'"
 
 [tool.ruff]
 line-length = 88
@@ -27,3 +41,4 @@ extend-select = ["I"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests"]
+search-path = ["src", "tests/agents"]
