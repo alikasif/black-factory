@@ -2,7 +2,7 @@
 
 from enum import Enum
 
-from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.container import CommandResult, Sandbox, SandboxError
 
 _BUILD_TIMEOUT_S = 900
 
@@ -18,8 +18,23 @@ class DoneTest(Enum):
 def run_done_test(sandbox: Sandbox, number: int) -> DoneTest:
     """Build and run ``tests/done_<number>.rs`` of the app in the sandbox."""
     target = f"--test done_{number}"
-    if sandbox.run(f"cargo test {target} --no-run", _BUILD_TIMEOUT_S).exit_code:
+    if _cargo(sandbox, f"cargo test {target} --no-run").exit_code:
         return DoneTest.DOES_NOT_COMPILE
-    if sandbox.run(f"cargo test {target}", _BUILD_TIMEOUT_S).exit_code:
+    if _cargo(sandbox, f"cargo test {target}").exit_code:
         return DoneTest.FAILS
     return DoneTest.PASSES
+
+
+def run_checks(sandbox: Sandbox) -> CommandResult:
+    """Check format, lint and all tests of the app; stops at the first failure."""
+    return _cargo(
+        sandbox,
+        "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test",
+    )
+
+
+def _cargo(sandbox: Sandbox, command: str) -> CommandResult:
+    result = sandbox.run(command, _BUILD_TIMEOUT_S)
+    if result.timed_out:
+        raise SandboxError(f"out of time after {_BUILD_TIMEOUT_S} s: {command}")
+    return result

@@ -1,14 +1,14 @@
-import shutil
 from pathlib import Path
 
 import pytest
 
-from black_factory.sandbox.cargo import DoneTest, run_done_test
-from black_factory.sandbox.container import Sandbox
+from black_factory.repo.workspace import copy_app_out
+from black_factory.sandbox.cargo import DoneTest, run_checks, run_done_test
+from black_factory.sandbox.container import CommandResult, Sandbox, SandboxError
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
 
-APP = Path(__file__).parents[2] / "apps" / "notes-api"
+REPO = Path(__file__).parents[2]
 
 PASSES = """mod common;
 
@@ -37,7 +37,7 @@ fn broken() {
 
 def app_with_done_test(tmp_path: Path, source: str) -> Path:
     work = tmp_path / "notes-api"
-    shutil.copytree(APP, work, ignore=shutil.ignore_patterns("target"))
+    copy_app_out(REPO, "notes-api", work)
     (work / "tests" / "done_7.rs").write_text(source, newline="\n")
     return work
 
@@ -55,3 +55,52 @@ def test_done_test_outcome(tmp_path: Path, source: str, expected: DoneTest) -> N
 
     with Sandbox(work, network=True) as sandbox:
         assert run_done_test(sandbox, 7) == expected
+
+
+def test_running_out_of_time_is_not_a_test_result(tmp_path: Path) -> None:
+    class SlowSandbox(Sandbox):
+        def run(self, command: str, timeout_s: int) -> CommandResult:
+            return CommandResult(exit_code=124, output="", timed_out=True)
+
+    with pytest.raises(SandboxError, match="out of time"):
+        run_done_test(SlowSandbox(tmp_path, network=False), 7)
+
+
+@pytest.mark.parametrize(
+    ("done_test", "main_suffix", "expected"),
+    [
+        (PASSES, "", None),
+        (PASSES, "fn  badly_formatted() {}\n", "Diff in"),
+        (PASSES, "\nfn never_used() {}\n", "never used"),
+        (FAILS, "", "notes_are_listed"),
+    ],
+)
+def test_checks_cover_format_lint_and_tests(
+    tmp_path: Path, done_test: str, main_suffix: str, expected: str | None
+) -> None:
+    work = app_with_done_test(tmp_path, done_test)
+    main = work / "src" / "main.rs"
+    main.write_text(main.read_text() + main_suffix, newline="\n")
+
+    with Sandbox(work, network=True) as sandbox:
+        result = run_checks(sandbox)
+
+    assert (result.exit_code == 0) == (expected is None)
+    assert expected is None or expected in result.output
+
+
+def test_a_build_of_abandoned_code_is_not_reused(tmp_path: Path) -> None:
+    attempt = tmp_path / "first" / "notes-api"
+    copy_app_out(REPO, "notes-api", attempt)
+    main = attempt / "src" / "main.rs"
+    route = 'Router::new().route("/notes", get(async || "[]"))'
+    main.write_text(main.read_text().replace("Router::new()", route), newline="\n")
+    (attempt / "tests" / "done_7.rs").write_text(FAILS, newline="\n")
+    with Sandbox(attempt, network=True) as sandbox:
+        assert run_done_test(sandbox, 7) == DoneTest.PASSES
+
+    again = tmp_path / "second" / "notes-api"
+    copy_app_out(REPO, "notes-api", again)
+    (again / "tests" / "done_7.rs").write_text(FAILS, newline="\n")
+    with Sandbox(again, network=True) as sandbox:
+        assert run_done_test(sandbox, 7) == DoneTest.FAILS
