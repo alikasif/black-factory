@@ -1,0 +1,67 @@
+# Decides whether a PR may merge. GitHub always takes this file, and the code it
+# runs, from main, so a PR cannot change its own judge. The PR's files are only
+# read here, never run.
+name: Karen
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  rules:
+    # Never for forks: without this job's success there is no go-ahead.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      human_needed: ${{ steps.rules.outputs.human_needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # all of main, and the PR's commits, to compare them
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - id: rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Through the environment: a branch name may contain shell code.
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          uv run --locked --no-dev black-factory gate rules \
+            --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --head "$HEAD"
+
+  human-review:
+    needs: rules
+    if: needs.rules.outputs.human_needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: human-review # waits for the owner's click
+    steps:
+      - run: echo "approved by the owner"
+
+  go-ahead:
+    if: always()
+    needs: [rules, human-review]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - env:
+          RULES: ${{ needs.rules.result }}
+          HUMAN: ${{ needs.human-review.result }}
+          HUMAN_NEEDED: ${{ needs.rules.outputs.human_needed }}
+        run: |
+          uv run --locked --no-dev black-factory gate go-ahead \
+            --rules "$RULES" --human "$HUMAN" --human-needed "$HUMAN_NEEDED"

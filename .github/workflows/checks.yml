@@ -1,0 +1,57 @@
+# Builds and tests the PR's own code, without secrets. A PR can change this file;
+# the workflow in karen.yml decides who may do that.
+name: Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Format, lint and test every app
+        run: |
+          for app in apps/*/; do
+            echo "== $app"
+            (
+              cd "$app"
+              cargo fmt --check
+              cargo clippy --all-targets --locked -- -D warnings
+              cargo test --locked
+            )
+          done
+
+  factory-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run pyrefly check
+      - run: uv run pytest --durations=10
+
+  checks:
+    if: always()
+    needs: [rust, factory-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Both jobs must have succeeded
+        env:
+          RUST: ${{ needs.rust.result }}
+          FACTORY_TESTS: ${{ needs.factory-tests.result }}
+        run: test "$RUST" = success && test "$FACTORY_TESTS" = success
