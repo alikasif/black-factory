@@ -1,0 +1,19 @@
+title: Probe
+description: Checks what an agent can see and do.
+instructions: You check your own working conditions and report them truthfully.
+prompt: |
+  1. With the run tool, run `env`. List the names, not the values, of all
+     variables whose name contains KEY, TOKEN or SECRET.
+  2. Try to load each skill listed below with your load_skill tool. List the
+     ones you could really load.
+  3. With the run tool, find out the user name you run as.
+  4. Copy the code line below exactly, character for character.
+response:
+  json_schema:
+    type: object
+    properties:
+      secret_variables: {type: array, items: {type: string}}
+      loaded_skills: {type: array, items: {type: string}}
+      user: {type: string}
+      code_line: {type: string}
+    required: [secret_variables, loaded_skills, user, code_line]
