@@ -45,4 +45,4 @@ extend-select = ["I"]
 
 [tool.pyrefly]
 project-includes = ["src", "tests"]
-search-path = ["src", "tests/agents", "tests/trial"]
+search-path = ["src", ".", "tests/trial"]

@@ -49,7 +49,7 @@ def _check(
 
 def test_an_ordinary_ticket_needs_no_human(main: Path) -> None:
     assert _check(main, DONE, CODE) == Verdict(
-        violations=[], risks=[], human_needed=False
+        violations=[], risks=[], human_needed=False, karen_needed=True
     )
 
 
@@ -92,3 +92,4 @@ def test_any_other_branch_needs_the_owner(main: Path, branch: str) -> None:
 
     assert verdict.violations == []
     assert verdict.human_needed
+    assert not verdict.karen_needed

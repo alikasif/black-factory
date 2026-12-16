@@ -33,6 +33,13 @@ def run_checks(sandbox: Sandbox) -> CommandResult:
     )
 
 
+def fetch_crates(sandbox: Sandbox) -> None:
+    """Download what the app needs, so that it can be built without a network."""
+    result = _cargo(sandbox, "cargo fetch --locked")
+    if result.exit_code:
+        raise SandboxError(f"could not download the crates: {result.output}")
+
+
 def _cargo(sandbox: Sandbox, command: str) -> CommandResult:
     result = sandbox.run(command, _BUILD_TIMEOUT_S)
     if result.timed_out:

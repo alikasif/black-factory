@@ -4,9 +4,6 @@
 name: Checks
 
 on:
-  # Only for the PR that introduces pull_request_target. The repository's Actions
-  # policy refuses this trigger afterwards; remove it in the next PR.
-  pull_request:
   pull_request_target:
     types: [opened, synchronize, reopened]
 
