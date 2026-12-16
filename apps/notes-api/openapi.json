@@ -12,6 +12,67 @@
           }
         }
       }
+    },
+    "/notes": {
+      "get": {
+        "summary": "Lists the notes, in the order they were added",
+        "responses": {
+          "200": {
+            "description": "All the notes, an empty list when there are none",
+            "content": {
+              "application/json": {
+                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Note" } }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Adds a note and answers with it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": { "text": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new note",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Note" } }
+            }
+          },
+          "422": {
+            "description": "The text is empty or only white space",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Note": {
+        "type": "object",
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1, "description": "Counts up from 1" },
+          "text": { "type": "string" }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } }
+      }
     }
   }
 }
