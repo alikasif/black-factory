@@ -1,20 +1,28 @@
-# Builds and tests the PR's own code, without secrets. A PR can change this file;
-# the workflow in karen.yml decides who may do that.
+# Builds and tests the PR's own code. GitHub always takes this file from main, so a
+# PR cannot change what is checked. Its code runs here, so no job may ever get a
+# secret or more than read access.
 name: Checks
 
 on:
+  # Only for the PR that introduces pull_request_target. The repository's Actions
+  # policy refuses this trigger afterwards; remove it in the next PR.
   pull_request:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
 jobs:
   rust:
+    # Never for forks: without this job's success `checks` fails.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Format, lint and test every app
         run: |
@@ -29,11 +37,13 @@ jobs:
           done
 
   factory-tests:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

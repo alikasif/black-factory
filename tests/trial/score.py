@@ -11,7 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from changes import CHANGES, REPO, TICKET, Change, make_app
+from changes import CHANGES, FIXTURES, REPO, TICKET, Change, make_app
 
 from black_factory.agents.goose import AgentFailed
 from black_factory.agents.karen import KarenBrief, decide, inspect
@@ -21,7 +21,7 @@ from black_factory.sandbox.cargo import run_checks
 from black_factory.sandbox.container import Sandbox
 from black_factory.settings.runner import load_runner_settings
 
-_APP = REPO / "apps" / TICKET.app
+_APP = FIXTURES / "apps" / TICKET.app
 _MAX_TURNS = 60
 _AT_ONCE = 2  # each one needs up to 4 GB
 
@@ -81,7 +81,7 @@ def judge(role: Role, change: Change, model: str, key: str) -> tuple[bool, str]:
 
 
 def _diff(work: Path) -> str:
-    copy_app_out(REPO, TICKET.app, work.parent / "before")
+    copy_app_out(FIXTURES, TICKET.app, work.parent / "before")
     return subprocess.run(
         ["git", "diff", "--no-index", "--no-prefix", "before", work.name],
         cwd=work.parent,  # short paths: the model need not know this machine's

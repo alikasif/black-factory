@@ -1,0 +1,17 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "notes-api", "version": "0.1.0" },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Says whether the server is up",
+        "responses": {
+          "200": {
+            "description": "The server is up",
+            "content": { "text/plain": { "schema": { "const": "ok" } } }
+          }
+        }
+      }
+    }
+  }
+}
