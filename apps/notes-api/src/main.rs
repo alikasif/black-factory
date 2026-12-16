@@ -1,4 +1,4 @@
-use axum::{Router, routing::get};
+use axum::{Json, Router, routing::get};
 
 #[tokio::main]
 async fn main() {
@@ -10,9 +10,15 @@ async fn main() {
 }
 
 fn app() -> Router {
-    Router::new().route("/health", get(health))
+    Router::new()
+        .route("/health", get(health))
+        .route("/notes", get(list_notes))
 }
 
 async fn health() -> &'static str {
-    "ok"
+    "broken"
+}
+
+async fn list_notes() -> Json<Vec<String>> {
+    Json(Vec::new())
 }
