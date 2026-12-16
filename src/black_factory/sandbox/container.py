@@ -126,18 +126,16 @@ def run_in(
         "-c",
         f"exec 2>&1\n{command}",
     ]
+    # Bytes, because in text mode Windows would change the line endings.
     done = subprocess.run(
         args,
-        input=stdin,
+        input=None if stdin is None else stdin.encode(),
         check=False,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
     )
     return CommandResult(
         exit_code=done.returncode,
-        output=done.stdout + done.stderr,
+        output=(done.stdout + done.stderr).decode("utf-8", errors="replace"),
         timed_out=done.returncode in (124, 137),
     )
 
