@@ -15,3 +15,11 @@ def sandbox_image() -> None:
 @pytest.fixture(scope="session")
 def goose_image() -> None:
     build_image(GOOSE_IMAGE, IMAGES / "goose")
+
+
+@pytest.fixture(autouse=True)
+def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GitHub's machines have no git user of their own."""
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "test")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
