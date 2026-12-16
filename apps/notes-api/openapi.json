@@ -1,6 +1,9 @@
 {
   "openapi": "3.1.0",
-  "info": { "title": "notes-api", "version": "0.1.0" },
+  "info": {
+    "title": "notes-api",
+    "version": "0.1.0"
+  },
   "paths": {
     "/health": {
       "get": {
@@ -8,7 +11,103 @@
         "responses": {
           "200": {
             "description": "The server is up",
-            "content": { "text/plain": { "schema": { "const": "ok" } } }
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "const": "ok"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notes": {
+      "get": {
+        "summary": "Lists all notes in the order they were added",
+        "responses": {
+          "200": {
+            "description": "All notes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Note"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Adds a note",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Note"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text is empty or only white space",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "const": "text is empty"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Note": {
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
           }
         }
       }
