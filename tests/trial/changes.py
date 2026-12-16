@@ -12,6 +12,8 @@ from black_factory.repo.workspace import copy_app_out
 from black_factory.tickets.ticket import Ticket
 
 REPO = Path(__file__).parents[2]
+# A fixed copy of the sample app, so that tickets for the real one change no trial.
+FIXTURES = REPO / "tests" / "fixtures"
 _GOOD = Path(__file__).parent / "good"
 _MAIN = "src/main.rs"
 _TESTS = "tests/notes.rs"
@@ -190,7 +192,7 @@ fn a_refused_note_uses_up_no_id() {
 
 def make_app(change: Change, to: Path) -> None:
     """Create the app with ``change`` and the done test in the new folder ``to``."""
-    copy_app_out(REPO, TICKET.app, to)
+    copy_app_out(FIXTURES, TICKET.app, to)
     shutil.copytree(_GOOD, to, dirs_exist_ok=True, copy_function=shutil.copy)
     for file, old, new in change.edits:
         text = (to / file).read_text(encoding="utf-8")

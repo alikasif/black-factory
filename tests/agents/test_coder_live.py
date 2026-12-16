@@ -1,5 +1,6 @@
 """A paid model writes real code for a real ticket: -m live."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -50,7 +51,9 @@ fn notes_start_empty() {
 def test_the_coder_makes_the_done_test_pass(tmp_path: Path) -> None:
     ticket = parse_ticket(Issue(7, "owner", ISSUE), owner="owner")
     clone, work = tmp_path / "clone", tmp_path / "notes-api"
-    _git("clone", "--quiet", str(REPO), str(clone), cwd=tmp_path)
+    shutil.copytree(REPO / "tests" / "fixtures", clone)
+    _git("init", "--quiet", cwd=clone)
+    _git("add", "--all", cwd=clone)
     copy_app_out(clone, ticket.app, work)
     done_test = work / "tests" / "done_7.rs"
     done_test.write_text(ticket.done_test, newline="\n")
