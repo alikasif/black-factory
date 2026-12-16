@@ -8,11 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fake_model import FakeModel, call, say
 
 from black_factory.agents import goose
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
 from black_factory.sandbox.container import GOOSE_IMAGE, Sandbox
+from tests.fake_model import FakeModel, call, say
 
 pytestmark = [
     pytest.mark.docker,

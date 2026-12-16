@@ -1,6 +1,6 @@
 # Decides whether a PR may merge. GitHub always takes this file, and the code it
-# runs, from main, so a PR cannot change its own judge. The PR's files are only
-# read here, never run.
+# runs, from main, so a PR cannot change its own judge. The PR's code runs only
+# inside Karen's sandbox, which has no network and no keys.
 name: Karen
 
 on:
@@ -20,6 +20,7 @@ jobs:
       issues: read
     outputs:
       human_needed: ${{ steps.rules.outputs.human_needed }}
+      karen_needed: ${{ steps.rules.outputs.karen_needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,9 +38,41 @@ jobs:
           uv run --locked --no-dev black-factory gate rules \
             --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --head "$HEAD"
 
-  human-review:
+  karen:
     needs: rules
-    if: needs.rules.outputs.human_needed == 'true'
+    if: needs.rules.outputs.karen_needed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75 # two tries of at most 30 minutes, and the setup
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write # to post her report
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          KAREN_OPENROUTER_KEY: ${{ secrets.KAREN_OPENROUTER_KEY }}
+          MODEL: ${{ vars.KAREN_MODEL }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          uv run --locked --no-dev black-factory gate karen \
+            --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --head "$HEAD" \
+            --pr "$PR" --model "$MODEL"
+
+  human-review:
+    needs: [rules, karen]
+    # Only after Karen's go; her job is skipped for the owner's own branches.
+    if: >-
+      !cancelled() && needs.rules.result == 'success' &&
+      needs.rules.outputs.human_needed == 'true' &&
+      (needs.karen.result == 'success' || needs.karen.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: human-review # waits for the owner's click
@@ -48,7 +81,7 @@ jobs:
 
   go-ahead:
     if: always()
-    needs: [rules, human-review]
+    needs: [rules, karen, human-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -60,8 +93,11 @@ jobs:
           enable-cache: false
       - env:
           RULES: ${{ needs.rules.result }}
+          KAREN: ${{ needs.karen.result }}
+          KAREN_NEEDED: ${{ needs.rules.outputs.karen_needed }}
           HUMAN: ${{ needs.human-review.result }}
           HUMAN_NEEDED: ${{ needs.rules.outputs.human_needed }}
         run: |
           uv run --locked --no-dev black-factory gate go-ahead \
-            --rules "$RULES" --human "$HUMAN" --human-needed "$HUMAN_NEEDED"
+            --rules "$RULES" --karen "$KAREN" --karen-needed "$KAREN_NEEDED" \
+            --human "$HUMAN" --human-needed "$HUMAN_NEEDED"

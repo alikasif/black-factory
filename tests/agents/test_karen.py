@@ -2,7 +2,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fake_model import FakeModel, Reply, call
 
 from black_factory.agents import goose
 from black_factory.agents.goose import AgentFailed
@@ -14,6 +13,7 @@ from black_factory.agents.karen import (
     inspect,
 )
 from black_factory.sandbox.container import Sandbox
+from tests.fake_model import FakeModel, Reply, call
 
 PROVEN = KarenItem("spec", "GET /notes answers 200", "proven", "ran it, got 200")
 BRIEF = KarenBrief(

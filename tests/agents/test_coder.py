@@ -1,12 +1,12 @@
 from pathlib import Path
 
 import pytest
-from fake_model import FakeModel, call
 
 from black_factory.agents import goose
 from black_factory.agents.coder import write_change
 from black_factory.sandbox.container import Sandbox
 from black_factory.tickets.ticket import Ticket
+from tests.fake_model import FakeModel, call
 
 pytestmark = [
     pytest.mark.docker,

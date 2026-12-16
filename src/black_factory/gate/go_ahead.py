@@ -1,12 +1,22 @@
 """The last word on a merge."""
 
 
-def allowed(rules: str, human: str, human_needed: str) -> bool:
+def allowed(
+    rules: str, karen: str, karen_needed: str, human: str, human_needed: str
+) -> bool:
     """Whether the PR may merge, given how each job ended.
 
     GitHub counts a skipped job as passed, so every result is checked here, and
-    anything unexpected is a no.
+    anything unexpected is a no. Nobody's click makes up for a no from Karen.
     """
-    if rules != "success":
+    if "success" not in (karen, human):
         return False
-    return human == "success" or (human == "skipped" and human_needed == "false")
+    return (
+        rules == "success"
+        and _passed(karen, karen_needed)
+        and _passed(human, human_needed)
+    )
+
+
+def _passed(result: str, needed: str) -> bool:
+    return result == "success" or (result == "skipped" and needed == "false")
