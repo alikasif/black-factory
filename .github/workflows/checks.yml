@@ -65,3 +65,7 @@ jobs:
           RUST: ${{ needs.rust.result }}
           FACTORY_TESTS: ${{ needs.factory-tests.result }}
         run: test "$RUST" = success && test "$FACTORY_TESTS" = success
+
+  go-ahead:
+    runs-on: ubuntu-24.04
+    steps: [{run: "true"}]

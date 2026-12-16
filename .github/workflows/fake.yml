@@ -1,0 +1,9 @@
+name: Fake
+on: [push, pull_request, pull_request_target]
+jobs:
+  go-ahead:
+    runs-on: ubuntu-24.04
+    steps: [{run: "true"}]
+  checks:
+    runs-on: ubuntu-24.04
+    steps: [{run: "true"}]
