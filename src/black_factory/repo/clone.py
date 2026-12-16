@@ -1,0 +1,57 @@
+"""The runner's own clone, apart from any folder the owner works in."""
+
+import subprocess
+from pathlib import Path
+
+# Git asks this for a password instead of the login saved on the PC, which could
+# reach all of the owner's repositories. The token stays in the environment.
+_ASK_FACTORY_TOKEN = (
+    '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+)
+_ONLY_THE_FACTORY_TOKEN = (
+    *("-c", "credential.helper="),  # forget the saved login
+    *("-c", f"credential.helper={_ASK_FACTORY_TOKEN}"),
+)
+
+
+class Clone:
+    """A clone of ``url`` in ``folder``, created when it is first needed."""
+
+    def __init__(self, folder: Path, url: str) -> None:
+        self.folder = folder
+        self._url = url
+
+    def start_branch(self, name: str) -> None:
+        """Start ``name`` afresh from the newest main; anything unfinished is lost."""
+        if not self.folder.exists():
+            self.folder.parent.mkdir(parents=True, exist_ok=True)
+            self._git("clone", "--quiet", self._url, str(self.folder), at_parent=True)
+        self._git("fetch", "--quiet", "--prune", "origin")
+        self._git("checkout", "--quiet", "--force", "-B", name, "origin/main")
+        self._git("clean", "--quiet", "--force", "-d", "-x")
+
+    def commit(self, message: str) -> str:
+        """Commit every change and return the commit's id."""
+        self._git("add", "--all")
+        self._git("commit", "--quiet", "--message", message)
+        return self._git("rev-parse", "HEAD").strip()
+
+    def diff(self) -> str:
+        """Everything that differs from the branch's start, new files included."""
+        self._git("add", "--all")
+        return self._git("diff", "--cached", "origin/main")
+
+    def push_branch(self, name: str) -> None:
+        """Put the branch on GitHub, in place of any earlier attempt."""
+        self._git("push", "--quiet", "--force", "origin", name)
+
+    def _git(self, *args: str, at_parent: bool = False) -> str:
+        done = subprocess.run(
+            ["git", *_ONLY_THE_FACTORY_TOKEN, *args],
+            cwd=self.folder.parent if at_parent else self.folder,
+            check=True,
+            stdout=subprocess.PIPE,
+            encoding="utf-8",
+            errors="replace",
+        )
+        return done.stdout

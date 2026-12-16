@@ -19,7 +19,7 @@ def test_write_file_creates_folders_inside_work(tmp_path: Path) -> None:
     with Sandbox(tmp_path, network=False) as sandbox:
         ToolBox(sandbox.name).write_file("src/new.rs", "fn main() {}\n")
 
-    assert (tmp_path / "src" / "new.rs").read_text() == "fn main() {}\n"
+    assert (tmp_path / "src" / "new.rs").read_bytes() == b"fn main() {}\n"
 
 
 def test_write_file_refuses_paths_outside_work(tmp_path: Path) -> None:

@@ -1,0 +1,30 @@
+name: Ticket
+description: Work for the factory. Add the label ready-for-agent when it is final.
+body:
+  - type: input
+    attributes:
+      label: App
+      description: The app's folder name under apps/
+      placeholder: notes-api
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What and why
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Plan item
+      description: The slice in the app's docs/plan.md, or for a bug the spec line it breaks
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Done test
+      description: >-
+        Rust source of a test that starts the server and calls it. It must compile
+        and fail today, and pass when the ticket is done.
+      render: rust
+    validations:
+      required: true

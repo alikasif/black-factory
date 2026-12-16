@@ -10,16 +10,24 @@ from black_factory.agents.karen import decide
 from black_factory.gate.go_ahead import allowed
 from black_factory.gate.karen_job import format_report, judge_change
 from black_factory.gate.rules_job import check_rules, read_ticket
-from black_factory.github.issues import read_issue
+from black_factory.github.issues import next_ready, read_issue
 from black_factory.github.pulls import comment
+from black_factory.repo.clone import Clone
 from black_factory.rules.change import read_change
+from black_factory.runner.work import work_ticket
 from black_factory.sandbox.container import GOOSE_IMAGE, SANDBOX_IMAGE, build_image
+from black_factory.settings.runner import load_runner_settings
 
 
 def main() -> None:
     """Run the command given on the command line."""
     parser = argparse.ArgumentParser(prog="black-factory")
     commands = parser.add_subparsers(required=True)
+    run = commands.add_parser("run", help="work on tickets; start it in this folder")
+    run.add_argument("--once", required=True, action="store_true", help="one ticket")
+    run.add_argument("--repo", default="alikasif/black-factory", help="owner/name")
+    run.set_defaults(run=_run)
+
     gate = commands.add_parser("gate", help="used by the workflow karen.yml")
     jobs = gate.add_subparsers(required=True)
 
@@ -40,6 +48,30 @@ def main() -> None:
 
     args = parser.parse_args()
     args.run(args)
+
+
+def _run(args: argparse.Namespace) -> None:
+    folder = Path.cwd()
+    settings = load_runner_settings(folder / ".env")
+    # gh and git take this token instead of the login saved on this machine.
+    os.environ["GH_TOKEN"] = settings.github_token
+    issue = next_ready(args.repo)
+    if issue is None:
+        print("no ticket is ready")
+        return
+    print(f"ticket #{issue.number}")
+    _build_images(folder)
+    clone = Clone(
+        Path.home() / ".black-factory" / "clones" / args.repo,
+        f"https://github.com/{args.repo}.git",
+    )
+    outcome = work_ticket(issue, args.repo, clone, settings)
+    print(f"ticket #{issue.number}: {outcome.value}")
+
+
+def _build_images(folder: Path) -> None:
+    build_image(SANDBOX_IMAGE, folder / "image" / "sandbox")
+    build_image(GOOSE_IMAGE, folder / "image" / "goose")
 
 
 def _add_pull_request(job: argparse.ArgumentParser) -> None:
@@ -68,8 +100,7 @@ def _karen(args: argparse.Namespace) -> None:
     main_folder = Path.cwd()
     owner = args.repo.split("/")[0]
     ticket = read_ticket(args.branch, owner, partial(read_issue, args.repo))
-    build_image(SANDBOX_IMAGE, main_folder / "image" / "sandbox")
-    build_image(GOOSE_IMAGE, main_folder / "image" / "goose")
+    _build_images(main_folder)
     key = os.environ["KAREN_OPENROUTER_KEY"]
     report = judge_change(main_folder, args.head, ticket, args.model, key)
     text = format_report(report, args.head)
