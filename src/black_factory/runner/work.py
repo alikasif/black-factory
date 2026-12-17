@@ -51,12 +51,12 @@ def work_ticket(
         job = _Job(ticket, clone, settings)
         job.check_done_test()
     except (TicketProblem, SettingsError) as problem:
-        _hand_back(repo, issue, issues.NEEDS_INFO, str(problem))
+        hand_back(repo, issue, issues.NEEDS_INFO, str(problem))
         return Outcome.TURNED_DOWN
     clone.commit(f"test: done test of #{issue.number}")
     why_not = _deliver(job, repo, branch)
     if why_not is not None:
-        _hand_back(repo, issue, issues.NEEDS_HUMAN, why_not)
+        hand_back(repo, issue, issues.NEEDS_HUMAN, why_not)
         return Outcome.NEEDS_HUMAN
     issues.set_label(repo, issue.number, None)
     return Outcome.MERGED
@@ -90,8 +90,9 @@ def _deliver(job: "_Job", repo: str, branch: str) -> str | None:
     return why
 
 
-def _hand_back(repo: str, issue: Issue, label: str, why: str) -> None:
-    """The end of ``why`` matters most: that is where build errors are."""
+def hand_back(repo: str, issue: Issue, label: str, why: str) -> None:
+    """Tell the owner why the factory stopped, and leave the issue to them."""
+    # The end matters most: that is where build errors are.
     text = why[-_MAX_COMMENT:].replace("```", "'''")
     issues.comment(repo, issue.number, f"black-factory stopped:\n```text\n{text}\n```")
     issues.set_label(repo, issue.number, label)

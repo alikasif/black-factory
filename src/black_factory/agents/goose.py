@@ -5,6 +5,7 @@ runs in a container of its own, with the model key and no folder of this machine
 """
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -18,12 +19,14 @@ from black_factory.sandbox.container import (
     GOOSE_IMAGE,
     HOST_ACCESS,
     LOCKED_DOWN,
+    PREFIX,
     Sandbox,
     docker,
 )
 from black_factory.sandbox.tool_server import ToolAddress, serve_tools
 
 OPENROUTER = "https://openrouter.ai"
+_log = logging.getLogger(__name__)
 _TOOL_TIMEOUT_S = 240  # longer than the tool server's own limit for one command
 _START = "cat > /tmp/recipe.json && exec goose run --recipe /tmp/recipe.json"
 
@@ -76,7 +79,7 @@ def _without_templates(recipe: str) -> str:
 
 
 def _run_goose(run: AgentRun, recipe: str, key: str) -> str:
-    name = f"bf-goose-{uuid.uuid4().hex[:12]}"
+    name = f"{PREFIX}goose-{uuid.uuid4().hex[:12]}"
     settings = {
         "GOOSE_PROVIDER": "openrouter",
         "OPENROUTER_HOST": OPENROUTER,
@@ -109,6 +112,7 @@ def _run_goose(run: AgentRun, recipe: str, key: str) -> str:
         raise AgentFailed(f"out of time after {run.timeout_s} s") from error
     finally:
         docker("rm", "--force", name)
+    _log.info("%s with %s\n%s\n", run.recipe.stem, run.model, done.stdout)
     if done.returncode != 0:
         raise AgentFailed(f"Goose failed: {done.stderr.strip()[-1000:]}")
     return done.stdout

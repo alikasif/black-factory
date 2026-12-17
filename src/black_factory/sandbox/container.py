@@ -12,6 +12,8 @@ from typing import Self
 SANDBOX_IMAGE = "black-factory-sandbox"
 GOOSE_IMAGE = "black-factory-goose"
 
+PREFIX = "bf-"  # every container of the factory has a name that starts with this
+
 # What every container of the factory is started with.
 LOCKED_DOWN = [
     *["--memory", "4g", "--cpus", "4", "--pids-limit", "512"],
@@ -42,6 +44,13 @@ def build_image(tag: str, image_dir: Path) -> None:
     docker("build", "--quiet", "--tag", tag, *_same_user(), str(image_dir))
 
 
+def remove_containers(prefix: str) -> None:
+    """Remove every container whose name starts with ``prefix``."""
+    found = docker("ps", "--all", "--quiet", "--filter", f"name=^{prefix}").split()
+    if found:
+        docker("rm", "--force", *found)
+
+
 def listen_address() -> str:
     """An address containers can reach but the home network cannot.
 
@@ -69,7 +78,7 @@ class Sandbox:
     """
 
     def __init__(self, work: Path, network: bool) -> None:
-        self.name = f"bf-{uuid.uuid4().hex[:12]}"
+        self.name = f"{PREFIX}{uuid.uuid4().hex[:12]}"
         self._work = work.resolve()
         self._network = network
 

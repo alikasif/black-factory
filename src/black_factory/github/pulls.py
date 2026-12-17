@@ -41,11 +41,16 @@ def comment(repo: str, number: int, text: str) -> None:
     gh("pr", "comment", str(number), "--repo", repo, "--body", text)
 
 
-def open_or_update(repo: str, branch: str, ticket_number: int) -> int:
-    """The PR for ``branch``, set to merge by itself once GitHub allows it."""
+def find_open(repo: str, branch: str) -> int | None:
+    """The open PR for ``branch``, if there is one."""
     listed = gh("pr", "list", "--repo", repo, "--head", branch, "--json", "number")
     found = json.loads(listed)
-    number = found[0]["number"] if found else _open(repo, branch, ticket_number)
+    return found[0]["number"] if found else None
+
+
+def open_or_update(repo: str, branch: str, ticket_number: int) -> int:
+    """The PR for ``branch``, set to merge by itself once GitHub allows it."""
+    number = find_open(repo, branch) or _open(repo, branch, ticket_number)
     gh("pr", "merge", str(number), "--repo", repo, "--auto", "--merge")
     return number
 

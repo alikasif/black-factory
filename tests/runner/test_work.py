@@ -1,29 +1,23 @@
 """One ticket from start to finish: real git, Docker and Goose, fake GitHub."""
 
-import shutil
-import subprocess
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
 from black_factory.agents import goose
-from black_factory.github import issues, pulls, runs
 from black_factory.github.runs import Progress
 from black_factory.repo.clone import Clone
-from black_factory.runner import follow
 from black_factory.runner.work import Outcome, work_ticket
 from black_factory.settings.runner import RunnerSettings
 from black_factory.tickets.ticket import Issue
 from tests.fake_model import FakeModel, call
+from tests.runner.conftest import FakeGitHub, git
 
 pytestmark = [
     pytest.mark.docker,
     pytest.mark.usefixtures("sandbox_image", "goose_image"),
 ]
 
-FIXTURES = Path(__file__).parents[1] / "fixtures"
 SETTINGS = RunnerSettings("key", "token", "fake/coder", "fake/reviewer")
 DONE_TEST = """mod common;
 
@@ -63,70 +57,6 @@ MORE = call("sandbox__write_file", path="tests/more.rs", content=MORE_TEST)
 MAIN_RS = "apps/notes-api/src/main.rs"
 
 
-@dataclass
-class FakeGitHub:
-    """Remembers what the factory did; stands in for issues, pulls and runs."""
-
-    # What GitHub says each time the factory asks; the last one is repeated.
-    progress: list[Progress] = field(default_factory=lambda: [Progress.MERGED])
-    report: str | None = None
-    on_ask: Callable[[], None] = lambda: None
-    commits: list[str] = field(default_factory=list)
-    labels: list[str] = field(default_factory=list)
-    comments: list[str] = field(default_factory=list)
-    pull_requests: list[str] = field(default_factory=list)
-    auto_merge: bool = False
-
-    def set_label(self, repo: str, number: int, label: str | None) -> None:
-        self.labels.append(label or "none")
-
-    def comment(self, repo: str, number: int, text: str) -> None:
-        self.comments.append(text)
-
-    def open_or_update(self, repo: str, branch: str, number: int) -> int:
-        self.pull_requests.append(branch)
-        self.auto_merge = True
-        return 70
-
-    def stop_auto_merge(self, repo: str, pull: int) -> None:
-        self.auto_merge = False
-
-    def read_progress(self, repo: str, pull: int, commit: str) -> Progress:
-        self.commits.append(commit)
-        self.on_ask()
-        return self.progress.pop(0) if len(self.progress) > 1 else self.progress[0]
-
-    def read_karen_report(self, repo: str, pull: int, commit: str) -> str | None:
-        return self.report
-
-
-@pytest.fixture
-def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
-    fake = FakeGitHub()
-    monkeypatch.setattr(issues, "set_label", fake.set_label)
-    monkeypatch.setattr(issues, "comment", fake.comment)
-    monkeypatch.setattr(pulls, "open_or_update", fake.open_or_update)
-    monkeypatch.setattr(pulls, "stop_auto_merge", fake.stop_auto_merge)
-    monkeypatch.setattr(pulls, "read_karen_report", fake.read_karen_report)
-    monkeypatch.setattr(runs, "read_progress", fake.read_progress)
-    monkeypatch.setattr(follow, "POLL_S", 0)
-    return fake
-
-
-@pytest.fixture
-def clone(tmp_path: Path) -> Clone:
-    seed = tmp_path / "seed"
-    shutil.copytree(FIXTURES, seed)
-    for args in (
-        ["init", "--initial-branch=main"],
-        ["add", "."],
-        ["commit", "-m", "x"],
-    ):
-        _git(seed, *args)
-    _git(tmp_path, "clone", "--bare", "seed", "origin.git")
-    return Clone(tmp_path / "clone", (tmp_path / "origin.git").as_uri())
-
-
 def _work(
     clone: Clone, monkeypatch: pytest.MonkeyPatch, model: FakeModel, body: str = BODY
 ) -> Outcome:
@@ -145,9 +75,9 @@ def test_a_ticket_is_coded_reviewed_pushed_and_merged(
     assert github.labels == ["factory-working", "none"]
     origin = tmp_path / "origin.git"
     app = "ticket/7:apps/notes-api"
-    assert '"/notes"' in _git(origin, "show", f"{app}/src/main.rs")
+    assert '"/notes"' in git(origin, "show", f"{app}/src/main.rs")
     # The coder emptied the done test. The approved one is back.
-    assert _git(origin, "show", f"{app}/tests/done_7.rs") == DONE_TEST + "\n"
+    assert git(origin, "show", f"{app}/tests/done_7.rs") == DONE_TEST + "\n"
 
 
 def test_the_coder_gets_the_reviewers_findings(
@@ -163,7 +93,7 @@ def test_the_coder_gets_the_reviewers_findings(
     )
 
     assert outcome == Outcome.MERGED
-    pushed = _git(
+    pushed = git(
         tmp_path / "origin.git", "show", "ticket/7:apps/notes-api/tests/more.rs"
     )
     assert "fn more" in pushed
@@ -258,9 +188,9 @@ def test_the_branch_follows_main_while_it_waits(
         github.on_ask = lambda: None
         seed = tmp_path / "seed"
         (seed / file).write_text("theirs\n")
-        _git(seed, "add", ".")
-        _git(seed, "commit", "-m", "later")
-        _git(seed, "push", str(tmp_path / "origin.git"), "main")
+        git(seed, "add", ".")
+        git(seed, "commit", "-m", "later")
+        git(seed, "push", str(tmp_path / "origin.git"), "main")
 
     github.on_ask = change_main_once
     github.progress = [Progress.WAITING, Progress.WAITING, Progress.MERGED]
@@ -269,8 +199,8 @@ def test_the_branch_follows_main_while_it_waits(
 
     if outcome == Outcome.MERGED:
         origin = tmp_path / "origin.git"
-        assert _git(origin, "show", "ticket/7:later.txt") == "theirs\n"
-        assert github.commits[-1] == _git(origin, "rev-parse", "ticket/7").strip()
+        assert git(origin, "show", "ticket/7:later.txt") == "theirs\n"
+        assert github.commits[-1] == git(origin, "rev-parse", "ticket/7").strip()
 
 
 @pytest.mark.parametrize(
@@ -298,11 +228,3 @@ def test_a_ticket_that_cannot_be_worked_on_is_turned_down(
     assert github.labels[-1] == "needs-info"
     assert reason in github.comments[-1]
     assert github.pull_requests == []
-
-
-def _git(folder: Path, *args: str) -> str:
-    identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
-    done = subprocess.run(
-        ["git", *identity, *args], cwd=folder, check=True, capture_output=True
-    )
-    return done.stdout.decode()
