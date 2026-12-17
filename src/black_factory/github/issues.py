@@ -1,6 +1,7 @@
 """Tickets as they are kept on GitHub. An issue's label says where it stands."""
 
 import json
+from collections.abc import Iterator
 from typing import Any
 
 from black_factory.github.gh import gh
@@ -20,21 +21,18 @@ def read_issue(repo: str, number: int) -> Issue:
 
 def next_ready(repo: str) -> Issue | None:
     """The oldest open issue that is ready to be worked on."""
-    query = f"labels={READY}&state=open&sort=created&direction=asc"
-    found = json.loads(gh("api", _path(repo, query)))
-    return _issue(found[0]) if found else None
+    return next(_find(repo, READY), None)
 
 
 def find_working(repo: str) -> list[Issue]:
     """Open issues that a factory was working on when it last stopped."""
-    query = f"labels={WORKING}&state=open"
-    return [_issue(item) for item in json.loads(gh("api", _path(repo, query)))]
+    return list(_find(repo, WORKING))
 
 
 def set_label(repo: str, number: int, label: str | None) -> None:
     """Make ``label`` the only one of the factory's labels on the issue."""
     issue = json.loads(gh("api", f"repos/{repo}/issues/{number}"))
-    has = {item["name"] for item in issue["labels"]}
+    has = _labels(issue)
     changes = [f"--remove-label={old}" for old in STATES if old in has - {label}]
     if label is not None:
         changes.append(f"--add-label={label}")
@@ -46,8 +44,20 @@ def comment(repo: str, number: int, text: str) -> None:
     gh("issue", "comment", str(number), "--repo", repo, "--body", text)
 
 
-def _path(repo: str, query: str) -> str:
-    return f"repos/{repo}/issues?{query}"
+def _find(repo: str, label: str) -> Iterator[Issue]:
+    """Open issues with ``label``, oldest first.
+
+    GitHub's list lags some seconds behind, so each issue is asked itself.
+    """
+    query = f"labels={label}&state=open&sort=created&direction=asc"
+    for listed in json.loads(gh("api", f"repos/{repo}/issues?{query}")):
+        issue = json.loads(gh("api", f"repos/{repo}/issues/{listed['number']}"))
+        if label in _labels(issue):
+            yield _issue(issue)
+
+
+def _labels(issue: dict[str, Any]) -> set[str]:
+    return {item["name"] for item in issue["labels"]}
 
 
 def _issue(item: dict[str, Any]) -> Issue:

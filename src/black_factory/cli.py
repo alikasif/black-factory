@@ -15,7 +15,7 @@ from black_factory.github.pulls import comment
 from black_factory.repo.clone import Clone
 from black_factory.rules.change import read_change
 from black_factory.runner.doctor import NOT_CHECKED, find_problems
-from black_factory.runner.loop import Factory, only_one
+from black_factory.runner.loop import AlreadyRunning, Factory, only_one
 from black_factory.sandbox.container import (
     GOOSE_IMAGE,
     PREFIX,
@@ -23,7 +23,11 @@ from black_factory.sandbox.container import (
     build_image,
     remove_containers,
 )
-from black_factory.settings.runner import RunnerSettings, load_runner_settings
+from black_factory.settings.runner import (
+    RunnerSettings,
+    SettingsError,
+    load_runner_settings,
+)
 
 _REPO = "alikasif/black-factory"
 _HOME = Path.home() / ".black-factory"
@@ -61,7 +65,12 @@ def main() -> None:
     go_ahead.set_defaults(run=_go_ahead)
 
     args = parser.parse_args()
-    args.run(args)
+    try:
+        args.run(args)
+    except (AlreadyRunning, SettingsError) as problem:
+        sys.exit(str(problem))
+    except KeyboardInterrupt:
+        sys.exit("stopped; the next start goes on where this one ended")
 
 
 def _run(args: argparse.Namespace) -> None:
