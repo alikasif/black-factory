@@ -1,13 +1,10 @@
-"""Follows a PR until it is merged or blocked."""
+"""Where a PR stands: what GitHub and the workflows say about it."""
 
 import json
-import time
 from collections.abc import Iterable, Mapping
 from enum import Enum
 
 from black_factory.github.gh import gh
-
-_POLL_S = 30
 
 
 class Progress(Enum):
@@ -18,13 +15,9 @@ class Progress(Enum):
     BLOCKED = "blocked"
 
 
-def wait_for_merge(repo: str, pull: int, commit: str) -> Progress:
-    """Wait until ``pull`` is merged or a workflow says no to ``commit``."""
-    while True:
-        progress = judge_progress(_read_state(repo, pull), _read_runs(repo, commit))
-        if progress != Progress.WAITING:
-            return progress
-        time.sleep(_POLL_S)
+def read_progress(repo: str, pull: int, commit: str) -> Progress:
+    """Whether ``pull`` is merged, or a workflow said no to ``commit``."""
+    return judge_progress(_read_state(repo, pull), _read_runs(repo, commit))
 
 
 def judge_progress(state: str, runs: Iterable[Mapping[str, str]]) -> Progress:

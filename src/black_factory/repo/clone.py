@@ -34,12 +34,35 @@ class Clone:
         """Commit every change and return the commit's id."""
         self._git("add", "--all")
         self._git("commit", "--quiet", "--message", message)
+        return self.newest_commit()
+
+    def newest_commit(self) -> str:
+        """The id of the branch's newest commit."""
         return self._git("rev-parse", "HEAD").strip()
 
     def diff(self) -> str:
-        """Everything that differs from the branch's start, new files included."""
+        """What the branch changes, new files and uncommitted changes included."""
         self._git("add", "--all")
-        return self._git("diff", "--cached", "origin/main")
+        start = self._git("merge-base", "origin/main", "HEAD").strip()
+        return self._git("diff", "--cached", start)
+
+    def has_changes(self) -> bool:
+        """Whether there is anything to commit."""
+        return self._git("status", "--porcelain") != ""
+
+    def is_behind_main(self) -> bool:
+        """Whether main has moved on since the branch last took it in."""
+        self._git("fetch", "--quiet", "origin")
+        return self._git("rev-list", "--max-count=1", "HEAD..origin/main") != ""
+
+    def merge_main(self) -> bool:
+        """Take in main; on a conflict, change nothing and return False."""
+        try:
+            self._git("merge", "--quiet", "--no-edit", "origin/main")
+        except subprocess.CalledProcessError:
+            self._git("merge", "--abort")
+            return False
+        return True
 
     def push_branch(self, name: str) -> None:
         """Put the branch on GitHub, in place of any earlier attempt."""

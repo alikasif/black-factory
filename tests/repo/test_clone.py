@@ -77,6 +77,66 @@ def test_the_diff_shows_new_files_too(clone: Clone) -> None:
     assert "+new" in diff
 
 
+def test_later_work_on_main_can_be_taken_in(
+    clone: Clone, origin: Path, tmp_path: Path
+) -> None:
+    clone.start_branch("ticket/7")
+    (clone.folder / "b.txt").write_text("new\n", newline="\n")
+    clone.commit("add b")
+    assert not clone.is_behind_main()
+    _change_main(tmp_path / "seed", origin, "later.txt")
+    assert clone.is_behind_main()
+
+    assert clone.merge_main()
+
+    assert not clone.is_behind_main()
+    assert (clone.folder / "later.txt").exists()
+    assert "later.txt" not in clone.diff()
+    assert "b.txt" in clone.diff()
+
+
+def test_the_diff_leaves_out_later_work_on_main(
+    clone: Clone, origin: Path, tmp_path: Path
+) -> None:
+    clone.start_branch("ticket/7")
+    _change_main(tmp_path / "seed", origin, "later.txt")
+    clone.is_behind_main()
+
+    assert clone.diff() == ""
+
+
+def test_a_conflict_with_main_changes_nothing(
+    clone: Clone, origin: Path, tmp_path: Path
+) -> None:
+    clone.start_branch("ticket/7")
+    (clone.folder / "a.txt").write_text("mine\n", newline="\n")
+    commit = clone.commit("mine")
+    _change_main(tmp_path / "seed", origin, "a.txt")
+    assert clone.is_behind_main()
+
+    assert not clone.merge_main()
+
+    assert (clone.folder / "a.txt").read_text() == "mine\n"
+    assert _git(clone.folder, "rev-parse", "HEAD").strip() == commit
+    assert _git(clone.folder, "status", "--porcelain") == ""
+
+
+def test_knows_whether_anything_changed(clone: Clone) -> None:
+    clone.start_branch("ticket/7")
+    assert not clone.has_changes()
+
+    (clone.folder / "b.txt").write_text("new\n")
+
+    assert clone.has_changes()
+
+
+def _change_main(seed: Path, origin: Path, name: str) -> None:
+    (seed / name).write_text("theirs\n", newline="\n")
+    _git(seed, "add", "--all")
+    _git(seed, "commit", "--quiet", "--message", "later")
+    _git(seed, "push", "--quiet", str(origin), "main")
+
+
 def _git(folder: Path, *args: str) -> str:
     identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
     done = subprocess.run(

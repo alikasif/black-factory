@@ -1,8 +1,39 @@
 """Pull requests on GitHub."""
 
 import json
+import re
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from black_factory.github.gh import gh
+
+# Only workflows can write as this user, and only main's workflows run. Anyone may
+# comment on a public PR, so nothing else may ever reach the coder.
+_KARENS_LOGIN = "github-actions[bot]"
+_KARENS_NO = re.compile(
+    r"## Karen: no\n\nCommit (?P<commit>\w+)\. [^\n]*\n\n"
+    r"```text\n(?P<findings>.*)\n```\n?",
+    re.DOTALL,
+)
+
+
+def read_karen_report(repo: str, number: int, commit: str) -> str | None:
+    """What Karen had against ``commit``; None if she did not say no to it."""
+    path = f"repos/{repo}/issues/{number}/comments?per_page=100"
+    return find_karen_report(json.loads(gh("api", "--paginate", path)), commit)
+
+
+def find_karen_report(comments: Iterable[Mapping[str, Any]], commit: str) -> str | None:
+    """Karen's findings about ``commit`` among a PR's ``comments``."""
+    for item in comments:
+        report = _KARENS_NO.fullmatch(item["body"].replace("\r\n", "\n"))
+        if (
+            item["user"]["login"] == _KARENS_LOGIN
+            and report is not None
+            and report["commit"] == commit
+        ):
+            return report["findings"]
+    return None
 
 
 def comment(repo: str, number: int, text: str) -> None:
