@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,10 +12,11 @@ from black_factory.agents import goose
 from black_factory.github import issues, pulls, runs
 from black_factory.github.runs import Progress
 from black_factory.repo.clone import Clone
+from black_factory.runner import follow
 from black_factory.runner.work import Outcome, work_ticket
 from black_factory.settings.runner import RunnerSettings
 from black_factory.tickets.ticket import Issue
-from tests.fake_model import FakeModel, Reply, call
+from tests.fake_model import FakeModel, call
 
 pytestmark = [
     pytest.mark.docker,
@@ -56,13 +58,20 @@ CODE = call("sandbox__replace_text", path="src/main.rs", old=OLD, new=NEW)
 WEAKEN = call("sandbox__write_file", path="tests/done_7.rs", content="// gone\n")
 FINISHED = call("final_output", summary="Did it.")
 NOTHING = call("final_output", findings=[])
+MORE_TEST = "#[test]\nfn more() {}\n"
+MORE = call("sandbox__write_file", path="tests/more.rs", content=MORE_TEST)
+MAIN_RS = "apps/notes-api/src/main.rs"
 
 
 @dataclass
 class FakeGitHub:
     """Remembers what the factory did; stands in for issues, pulls and runs."""
 
-    progress: Progress = Progress.MERGED
+    # What GitHub says each time the factory asks; the last one is repeated.
+    progress: list[Progress] = field(default_factory=lambda: [Progress.MERGED])
+    report: str | None = None
+    on_ask: Callable[[], None] = lambda: None
+    commits: list[str] = field(default_factory=list)
     labels: list[str] = field(default_factory=list)
     comments: list[str] = field(default_factory=list)
     pull_requests: list[str] = field(default_factory=list)
@@ -82,8 +91,13 @@ class FakeGitHub:
     def stop_auto_merge(self, repo: str, pull: int) -> None:
         self.auto_merge = False
 
-    def wait_for_merge(self, repo: str, pull: int, commit: str) -> Progress:
-        return self.progress
+    def read_progress(self, repo: str, pull: int, commit: str) -> Progress:
+        self.commits.append(commit)
+        self.on_ask()
+        return self.progress.pop(0) if len(self.progress) > 1 else self.progress[0]
+
+    def read_karen_report(self, repo: str, pull: int, commit: str) -> str | None:
+        return self.report
 
 
 @pytest.fixture
@@ -93,7 +107,9 @@ def github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     monkeypatch.setattr(issues, "comment", fake.comment)
     monkeypatch.setattr(pulls, "open_or_update", fake.open_or_update)
     monkeypatch.setattr(pulls, "stop_auto_merge", fake.stop_auto_merge)
-    monkeypatch.setattr(runs, "wait_for_merge", fake.wait_for_merge)
+    monkeypatch.setattr(pulls, "read_karen_report", fake.read_karen_report)
+    monkeypatch.setattr(runs, "read_progress", fake.read_progress)
+    monkeypatch.setattr(follow, "POLL_S", 0)
     return fake
 
 
@@ -112,9 +128,8 @@ def clone(tmp_path: Path) -> Clone:
 
 
 def _work(
-    clone: Clone, monkeypatch: pytest.MonkeyPatch, *replies: Reply, body: str = BODY
+    clone: Clone, monkeypatch: pytest.MonkeyPatch, model: FakeModel, body: str = BODY
 ) -> Outcome:
-    model = FakeModel(*replies)
     monkeypatch.setattr(goose, "OPENROUTER", model.url)
     with model:
         return work_ticket(Issue(7, "owner", body), "owner/repo", clone, SETTINGS)
@@ -123,7 +138,7 @@ def _work(
 def test_a_ticket_is_coded_reviewed_pushed_and_merged(
     clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    outcome = _work(clone, monkeypatch, CODE, WEAKEN, FINISHED, NOTHING)
+    outcome = _work(clone, monkeypatch, FakeModel(CODE, WEAKEN, FINISHED, NOTHING))
 
     assert outcome == Outcome.MERGED
     assert github.pull_requests == ["ticket/7"]
@@ -139,12 +154,13 @@ def test_the_coder_gets_the_reviewers_findings(
     clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     finding = {"file": "src/main.rs", "line": 1, "problem": "no test", "fix": "add"}
-    test = call(
-        "sandbox__write_file", path="tests/more.rs", content="#[test]\nfn more() {}\n"
-    )
     review = call("final_output", findings=[finding])
 
-    outcome = _work(clone, monkeypatch, CODE, FINISHED, review, test, FINISHED, NOTHING)
+    outcome = _work(
+        clone,
+        monkeypatch,
+        FakeModel(CODE, FINISHED, review, MORE, FINISHED, NOTHING),
+    )
 
     assert outcome == Outcome.MERGED
     pushed = _git(
@@ -156,7 +172,7 @@ def test_the_coder_gets_the_reviewers_findings(
 def test_code_that_fails_the_checks_twice_goes_to_the_owner(
     clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    outcome = _work(clone, monkeypatch, FINISHED, NOTHING, FINISHED)
+    outcome = _work(clone, monkeypatch, FakeModel(FINISHED, NOTHING, FINISHED))
 
     assert outcome == Outcome.NEEDS_HUMAN
     assert github.labels[-1] == "ready-for-human"
@@ -167,13 +183,94 @@ def test_code_that_fails_the_checks_twice_goes_to_the_owner(
 def test_a_pr_that_is_blocked_goes_to_the_owner(
     clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    github.progress = Progress.BLOCKED
+    github.progress = [Progress.BLOCKED]
 
-    outcome = _work(clone, monkeypatch, CODE, FINISHED, NOTHING)
+    outcome = _work(clone, monkeypatch, FakeModel(CODE, FINISHED, NOTHING))
 
     assert outcome == Outcome.NEEDS_HUMAN
     assert github.labels[-1] == "ready-for-human"
     assert not github.auto_merge
+
+
+def test_karens_no_gets_a_second_try_with_her_report(
+    clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    github.progress = [Progress.BLOCKED, Progress.MERGED]
+    github.report = "contradicted: there must be one more test"
+    model = FakeModel(CODE, FINISHED, NOTHING, MORE, FINISHED, NOTHING)
+
+    outcome = _work(clone, monkeypatch, model)
+
+    assert outcome == Outcome.MERGED
+    assert github.pull_requests == ["ticket/7", "ticket/7"]
+    first, second = github.commits
+    assert first != second
+    told = [str(request["messages"]) for request in model.requests]
+    assert any("there must be one more test" in text for text in told)
+
+
+def test_karens_second_no_is_final(
+    clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.progress = [Progress.BLOCKED]
+    github.report = "contradicted: something"
+
+    outcome = _work(
+        clone,
+        monkeypatch,
+        FakeModel(CODE, FINISHED, NOTHING, MORE, FINISHED, NOTHING),
+    )
+
+    assert outcome == Outcome.NEEDS_HUMAN
+    assert len(github.pull_requests) == 2
+    assert github.labels[-1] == "ready-for-human"
+    assert "contradicted: something" in github.comments[-1]
+
+
+def test_karen_is_not_asked_again_about_the_same_code(
+    clone: Clone, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.progress = [Progress.BLOCKED, Progress.MERGED]
+    github.report = "contradicted: something"
+
+    outcome = _work(
+        clone, monkeypatch, FakeModel(CODE, FINISHED, NOTHING, FINISHED, NOTHING)
+    )
+
+    assert outcome == Outcome.NEEDS_HUMAN
+    assert len(github.pull_requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("file", "outcome"),
+    [("later.txt", Outcome.MERGED), (MAIN_RS, Outcome.NEEDS_HUMAN)],
+    ids=["no conflict", "conflict"],
+)
+def test_the_branch_follows_main_while_it_waits(
+    clone: Clone,
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    file: str,
+    outcome: Outcome,
+) -> None:
+    def change_main_once() -> None:
+        github.on_ask = lambda: None
+        seed = tmp_path / "seed"
+        (seed / file).write_text("theirs\n")
+        _git(seed, "add", ".")
+        _git(seed, "commit", "-m", "later")
+        _git(seed, "push", str(tmp_path / "origin.git"), "main")
+
+    github.on_ask = change_main_once
+    github.progress = [Progress.WAITING, Progress.WAITING, Progress.MERGED]
+
+    assert _work(clone, monkeypatch, FakeModel(CODE, FINISHED, NOTHING)) == outcome
+
+    if outcome == Outcome.MERGED:
+        origin = tmp_path / "origin.git"
+        assert _git(origin, "show", "ticket/7:later.txt") == "theirs\n"
+        assert github.commits[-1] == _git(origin, "rev-parse", "ticket/7").strip()
 
 
 @pytest.mark.parametrize(
@@ -193,7 +290,9 @@ def test_a_ticket_that_cannot_be_worked_on_is_turned_down(
     new: str,
     reason: str,
 ) -> None:
-    outcome = _work(clone, monkeypatch, FINISHED, body=BODY.replace(old, new))
+    outcome = _work(
+        clone, monkeypatch, FakeModel(FINISHED), body=BODY.replace(old, new)
+    )
 
     assert outcome == Outcome.TURNED_DOWN
     assert github.labels[-1] == "needs-info"
