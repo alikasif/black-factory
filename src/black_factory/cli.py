@@ -10,13 +10,27 @@ from black_factory.agents.karen import decide
 from black_factory.gate.go_ahead import allowed
 from black_factory.gate.karen_job import format_report, judge_change
 from black_factory.gate.rules_job import check_rules, read_ticket
-from black_factory.github.issues import next_ready, read_issue
+from black_factory.github.issues import read_issue
 from black_factory.github.pulls import comment
 from black_factory.repo.clone import Clone
 from black_factory.rules.change import read_change
-from black_factory.runner.work import work_ticket
-from black_factory.sandbox.container import GOOSE_IMAGE, SANDBOX_IMAGE, build_image
-from black_factory.settings.runner import load_runner_settings
+from black_factory.runner.doctor import NOT_CHECKED, find_problems
+from black_factory.runner.loop import AlreadyRunning, Factory, only_one
+from black_factory.sandbox.container import (
+    GOOSE_IMAGE,
+    PREFIX,
+    SANDBOX_IMAGE,
+    build_image,
+    remove_containers,
+)
+from black_factory.settings.runner import (
+    RunnerSettings,
+    SettingsError,
+    load_runner_settings,
+)
+
+_REPO = "alikasif/black-factory"
+_HOME = Path.home() / ".black-factory"
 
 
 def main() -> None:
@@ -24,9 +38,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="black-factory")
     commands = parser.add_subparsers(required=True)
     run = commands.add_parser("run", help="work on tickets; start it in this folder")
-    run.add_argument("--once", required=True, action="store_true", help="one ticket")
-    run.add_argument("--repo", default="alikasif/black-factory", help="owner/name")
+    run.add_argument("--once", action="store_true", help="stop after one ticket")
     run.set_defaults(run=_run)
+
+    doctor = commands.add_parser("doctor", help="check the PC, keys and repository")
+    doctor.set_defaults(run=_doctor)
+    for command in (run, doctor):
+        command.add_argument("--repo", default=_REPO, help="owner/name")
 
     gate = commands.add_parser("gate", help="used by the workflow karen.yml")
     jobs = gate.add_subparsers(required=True)
@@ -47,26 +65,50 @@ def main() -> None:
     go_ahead.set_defaults(run=_go_ahead)
 
     args = parser.parse_args()
-    args.run(args)
+    try:
+        args.run(args)
+    except (AlreadyRunning, SettingsError) as problem:
+        sys.exit(str(problem))
+    except KeyboardInterrupt:
+        sys.exit("stopped; the next start goes on where this one ended")
 
 
 def _run(args: argparse.Namespace) -> None:
-    folder = Path.cwd()
-    settings = load_runner_settings(folder / ".env")
+    settings = _load_settings()
+    factory = Factory(
+        repo=args.repo,
+        clone=Clone(
+            _HOME / "clones" / args.repo, f"https://github.com/{args.repo}.git"
+        ),
+        settings=settings,
+        runs_folder=_HOME / "runs",
+        prepare=partial(_build_images, Path.cwd()),
+    )
+    with only_one():
+        remove_containers(PREFIX)  # left behind if the PC or the factory crashed
+        if not args.once:
+            print("waiting for tickets; stop with Ctrl+C")
+            factory.run_forever()
+        elif not factory.work_next():
+            print("no ticket is ready")
+
+
+def _doctor(args: argparse.Namespace) -> None:
+    problems = find_problems(args.repo, _load_settings())
+    for problem in problems:
+        print(f"problem: {problem}")
+    for item in NOT_CHECKED:
+        print(f"cannot be checked with the factory's token: {item}")
+    if problems:
+        sys.exit(1)
+    print("everything else is in place")
+
+
+def _load_settings() -> RunnerSettings:
+    settings = load_runner_settings(Path.cwd() / ".env")
     # gh and git take this token instead of the login saved on this machine.
     os.environ["GH_TOKEN"] = settings.github_token
-    issue = next_ready(args.repo)
-    if issue is None:
-        print("no ticket is ready")
-        return
-    print(f"ticket #{issue.number}")
-    _build_images(folder)
-    clone = Clone(
-        Path.home() / ".black-factory" / "clones" / args.repo,
-        f"https://github.com/{args.repo}.git",
-    )
-    outcome = work_ticket(issue, args.repo, clone, settings)
-    print(f"ticket #{issue.number}: {outcome.value}")
+    return settings
 
 
 def _build_images(folder: Path) -> None:

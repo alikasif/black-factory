@@ -127,6 +127,18 @@ def test_inputs_reach_the_model_unchanged(
     assert json.dumps(code)[1:-1] in prompt
 
 
+def test_the_conversation_is_logged_without_the_key(
+    ask: Callable[..., dict], run: AgentRun, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="black_factory")
+
+    ask(FakeModel(call("sandbox__run", command="echo from-the-agent"), DONE), run)
+
+    assert "from-the-agent" in caplog.text
+    assert "fake/model" in caplog.text
+    assert KEY not in caplog.text
+
+
 def test_no_usable_answer_is_a_failure(ask: Callable[..., dict], run: AgentRun) -> None:
     with pytest.raises(AgentFailed):
         ask(FakeModel(say("All done, trust me.")), run)

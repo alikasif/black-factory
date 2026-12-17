@@ -23,12 +23,11 @@ class Clone:
 
     def start_branch(self, name: str) -> None:
         """Start ``name`` afresh from the newest main; anything unfinished is lost."""
-        if not self.folder.exists():
-            self.folder.parent.mkdir(parents=True, exist_ok=True)
-            self._git("clone", "--quiet", self._url, str(self.folder), at_parent=True)
-        self._git("fetch", "--quiet", "--prune", "origin")
-        self._git("checkout", "--quiet", "--force", "-B", name, "origin/main")
-        self._git("clean", "--quiet", "--force", "-d", "-x")
+        self._check_out(name, "origin/main")
+
+    def resume_branch(self, name: str) -> None:
+        """Go on with ``name`` as it is on GitHub."""
+        self._check_out(name, f"origin/{name}")
 
     def commit(self, message: str) -> str:
         """Commit every change and return the commit's id."""
@@ -67,6 +66,14 @@ class Clone:
     def push_branch(self, name: str) -> None:
         """Put the branch on GitHub, in place of any earlier attempt."""
         self._git("push", "--quiet", "--force", "origin", name)
+
+    def _check_out(self, name: str, start: str) -> None:
+        if not self.folder.exists():
+            self.folder.parent.mkdir(parents=True, exist_ok=True)
+            self._git("clone", "--quiet", self._url, str(self.folder), at_parent=True)
+        self._git("fetch", "--quiet", "--prune", "origin")
+        self._git("checkout", "--quiet", "--force", "-B", name, start)
+        self._git("clean", "--quiet", "--force", "-d", "-x")
 
     def _git(self, *args: str, at_parent: bool = False) -> str:
         done = subprocess.run(

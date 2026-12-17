@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.container import SANDBOX_IMAGE, Sandbox, remove_containers
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
 
@@ -82,3 +82,18 @@ def test_the_output_before_running_out_of_time_is_kept(tmp_path: Path) -> None:
 
     assert result.timed_out
     assert result.output.strip() == "so far"
+
+
+def test_containers_left_by_a_crash_can_be_removed() -> None:
+    def names() -> str:
+        args = ["docker", "ps", "--all", "--format", "{{.Names}}"]
+        return subprocess.run(args, check=True, capture_output=True, text=True).stdout
+
+    for name in ("left-1", "left-2"):
+        start = ["docker", "run", "--detach", "--name", f"test-{name}", SANDBOX_IMAGE]
+        subprocess.run([*start, "sleep", "60"], check=True, capture_output=True)
+
+    remove_containers("test-left-")
+    remove_containers("test-left-")  # nothing left to remove
+
+    assert "test-left-" not in names()
