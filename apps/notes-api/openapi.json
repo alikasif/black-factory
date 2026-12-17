@@ -56,6 +56,29 @@
           }
         }
       }
+    },
+    "/notes/{id}": {
+      "delete": {
+        "summary": "Deletes one note",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the note to delete",
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "204": { "description": "The note is deleted" },
+          "404": {
+            "description": "There is no note with that id",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
