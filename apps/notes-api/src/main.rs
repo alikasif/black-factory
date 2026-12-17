@@ -2,16 +2,23 @@ use std::sync::{Arc, Mutex};
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 
 /// Everything the handlers share: the notes kept in memory.
 #[derive(Clone, Default)]
 struct App {
-    notes: Arc<Mutex<Vec<Note>>>,
+    notes: Arc<Mutex<Notes>>,
+}
+
+/// The notes themselves, and the id the next added note gets.
+#[derive(Default)]
+struct Notes {
+    list: Vec<Note>,
+    next_id: u64,
 }
 
 #[derive(Clone, Serialize)]
@@ -43,6 +50,7 @@ fn app() -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/notes", post(add_note).get(list_notes))
+        .route("/notes/{id}", delete(delete_note))
         .with_state(App::default())
 }
 
@@ -60,15 +68,30 @@ async fn add_note(State(app): State<App>, Json(new_note): Json<NewNote>) -> AddN
         return Err((StatusCode::UNPROCESSABLE_ENTITY, Json(error)));
     }
     let mut notes = app.notes.lock().expect("lock is not poisoned");
+    notes.next_id += 1;
     let note = Note {
-        id: notes.len() as u64 + 1,
+        id: notes.next_id,
         text: new_note.text,
     };
-    notes.push(note.clone());
+    notes.list.push(note.clone());
     Ok((StatusCode::CREATED, Json(note)))
 }
 
 async fn list_notes(State(app): State<App>) -> Json<Vec<Note>> {
     let notes = app.notes.lock().expect("lock is not poisoned");
-    Json(notes.clone())
+    Json(notes.list.clone())
+}
+
+type DeleteNoteResult = Result<StatusCode, (StatusCode, Json<ApiError>)>;
+
+async fn delete_note(State(app): State<App>, Path(id): Path<u64>) -> DeleteNoteResult {
+    let mut notes = app.notes.lock().expect("lock is not poisoned");
+    let Some(position) = notes.list.iter().position(|note| note.id == id) else {
+        let error = ApiError {
+            error: "note not found",
+        };
+        return Err((StatusCode::NOT_FOUND, Json(error)));
+    };
+    notes.list.remove(position);
+    Ok(StatusCode::NO_CONTENT)
 }
