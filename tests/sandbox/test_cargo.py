@@ -1,9 +1,17 @@
+import os
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from black_factory.repo.workspace import copy_app_out
-from black_factory.sandbox.cargo import DoneTest, run_checks, run_done_test
+from black_factory.sandbox.cargo import (
+    DoneTest,
+    fetch_crates,
+    run_checks,
+    run_done_test,
+)
 from black_factory.sandbox.container import CommandResult, Sandbox, SandboxError
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
@@ -56,6 +64,34 @@ def test_done_test_outcome(tmp_path: Path, source: str, expected: DoneTest) -> N
 
     with Sandbox(work, network=True) as sandbox:
         assert run_done_test(sandbox, 7) == expected
+
+
+@pytest.mark.parametrize(
+    "judge",
+    [
+        lambda sandbox: run_done_test(sandbox, 7) == DoneTest.FAILS,
+        lambda sandbox: run_checks(sandbox).exit_code != 0,
+        lambda sandbox: (
+            fetch_crates(sandbox)
+            or sandbox.run("cargo test --test done_7", 300).exit_code != 0
+        ),
+    ],
+    ids=["done test", "checks", "an agent after fetching"],
+)
+def test_code_that_looks_older_than_the_last_build_is_still_built(
+    tmp_path: Path, judge: Callable[[Sandbox], bool]
+) -> None:
+    """Docker's clock can be ahead of Windows', which dates the files."""
+    with Sandbox(app_with_done_test(tmp_path / "1", PASSES), network=True) as sandbox:
+        assert run_checks(sandbox).exit_code == 0
+        assert run_done_test(sandbox, 7) == DoneTest.PASSES
+    work = app_with_done_test(tmp_path / "2", FAILS)
+    hour_ago = time.time() - 3600
+    for file in work.rglob("*.rs"):
+        os.utime(file, (hour_ago, hour_ago))
+
+    with Sandbox(work, network=True) as sandbox:
+        assert judge(sandbox)
 
 
 def test_running_out_of_time_is_not_a_test_result(tmp_path: Path) -> None:
