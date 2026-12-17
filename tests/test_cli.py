@@ -9,6 +9,7 @@ import pytest
 
 from black_factory import cli
 from black_factory.agents.karen import KarenItem, KarenReport
+from black_factory.commands import gate
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),
@@ -72,7 +73,7 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
     posted: list[tuple[str, int, str]] = []
     report = KarenReport((KarenItem("spec", "answers 200", status, "ran it"),), ())
     _replace(monkeypatch, "read_ticket", lambda *_: "the ticket")
-    _replace(monkeypatch, "_build_images", lambda _: None)
+    _replace(monkeypatch, "build_images", lambda _: None)
     _replace(monkeypatch, "judge_change", lambda *_: report)
     _replace(monkeypatch, "comment", lambda *args: posted.append(args))
     monkeypatch.setenv("KAREN_OPENROUTER_KEY", "key")
@@ -101,7 +102,7 @@ def test_wrong_settings_are_reported_without_a_traceback(
 
 
 def _replace(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: object) -> None:
-    monkeypatch.setattr(cli, name, stand_in)
+    monkeypatch.setattr(gate, name, stand_in)
 
 
 def _git(repo: Path, *args: str) -> None:

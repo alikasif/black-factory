@@ -44,6 +44,12 @@ def build_image(tag: str, image_dir: Path) -> None:
     docker("build", "--quiet", "--tag", tag, *_same_user(), str(image_dir))
 
 
+def build_images(factory: Path) -> None:
+    """Build every image the agents need; ``factory`` is a checkout of this repo."""
+    build_image(SANDBOX_IMAGE, factory / "image" / "sandbox")
+    build_image(GOOSE_IMAGE, factory / "image" / "goose")
+
+
 def remove_containers(prefix: str) -> None:
     """Remove every container whose name starts with ``prefix``."""
     found = docker("ps", "--all", "--quiet", "--filter", f"name=^{prefix}").split()
