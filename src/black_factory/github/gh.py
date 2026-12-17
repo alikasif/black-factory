@@ -2,6 +2,10 @@
 
 import subprocess
 
+# The id of GitHub Actions. Any app may report a check under any name, so only
+# results with this id count.
+ACTIONS_APP = 15368
+
 
 class GhError(Exception):
     """GitHub refused a request or could not be reached."""

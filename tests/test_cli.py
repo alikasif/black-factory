@@ -9,12 +9,14 @@ import pytest
 
 from black_factory import cli
 from black_factory.agents.karen import KarenItem, KarenReport
-from black_factory.commands import gate
+from black_factory.commands import deploy, gate
+from black_factory.deploy.shipment import NotAllowed
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),
     *("--human=skipped", "--human-needed=false"),
 ]
+SHIPMENT = ["deploy", "shipment", "--repo=o/r", "--head=abc", "--merged=def"]
 
 
 @pytest.fixture
@@ -72,10 +74,10 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
 ) -> None:
     posted: list[tuple[str, int, str]] = []
     report = KarenReport((KarenItem("spec", "answers 200", status, "ran it"),), ())
-    _replace(monkeypatch, "read_ticket", lambda *_: "the ticket")
-    _replace(monkeypatch, "build_images", lambda _: None)
-    _replace(monkeypatch, "judge_change", lambda *_: report)
-    _replace(monkeypatch, "comment", lambda *args: posted.append(args))
+    monkeypatch.setattr(gate, "read_ticket", lambda *_: "the ticket")
+    monkeypatch.setattr(gate, "build_images", lambda _: None)
+    monkeypatch.setattr(gate, "judge_change", lambda *_: report)
+    monkeypatch.setattr(gate, "comment", lambda *args: posted.append(args))
     monkeypatch.setenv("KAREN_OPENROUTER_KEY", "key")
     pull = ["--repo=o/r", "--branch=ticket/7", "--head=abc", "--pr=8", "--model=m"]
 
@@ -90,6 +92,35 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
     assert "Commit abc." in text
 
 
+def test_shipment_tells_the_workflow_which_apps_to_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(deploy, "check_go", lambda *_: None)
+    monkeypatch.setattr(deploy, "find_apps", lambda *_: ["one", "two"])
+
+    _run(monkeypatch, *SHIPMENT)
+
+    assert output.read_text() == "apps=one two\n"
+
+
+def test_a_pr_without_a_real_go_ships_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> None:
+        raise NotAllowed("go-ahead is missing")
+
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(deploy, "check_go", refuse)
+
+    with pytest.raises(SystemExit, match="go-ahead is missing"):
+        _run(monkeypatch, *SHIPMENT)
+
+    assert not output.exists()
+
+
 def test_wrong_settings_are_reported_without_a_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,10 +130,6 @@ def test_wrong_settings_are_reported_without_a_traceback(
         _run(monkeypatch, "doctor")
 
     assert "OPENROUTER_API_KEY" in str(stopped.value)
-
-
-def _replace(monkeypatch: pytest.MonkeyPatch, name: str, stand_in: object) -> None:
-    monkeypatch.setattr(gate, name, stand_in)
 
 
 def _git(repo: Path, *args: str) -> None:

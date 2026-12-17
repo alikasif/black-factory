@@ -1,0 +1,74 @@
+# Releases the apps that a merged PR changed. For now it only builds them. GitHub
+# always takes this file, and the code it runs, from main.
+name: Deploy
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  # Runs for every closed PR, because a run with nothing in it would count as a no
+  # if the PR is opened again.
+  shipment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    env:
+      MERGED_HERE: >-
+        ${{ github.event.pull_request.merged &&
+        github.event.pull_request.head.repo.full_name == github.repository }}
+    outputs:
+      apps: ${{ steps.shipment.outputs.apps }}
+    steps:
+      - if: env.MERGED_HERE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the merge commit may no longer be the newest
+      - if: env.MERGED_HERE == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - id: shipment
+        if: env.MERGED_HERE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          uv run --locked --no-dev black-factory deploy shipment \
+            --repo "$GITHUB_REPOSITORY" --head "$HEAD" --merged "$MERGED"
+
+  # Runs code of the app and of its crates, so it gets no secret and no login, and
+  # no cache, which an earlier PR could have filled.
+  build:
+    needs: shipment
+    if: needs.shipment.outputs.apps != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+      - name: Build the image of each app
+        env:
+          APPS: ${{ needs.shipment.outputs.apps }}
+        run: |
+          mkdir images
+          for app in $APPS; do
+            docker build --build-arg "APP=$app" --tag "$app" \
+              --file image/app/Dockerfile "apps/$app"
+            docker save --output "images/$app.tar" "$app"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: images
+          path: images/
+          if-no-files-found: error
+          retention-days: 7
