@@ -7,7 +7,7 @@ from typing import Any
 
 from black_factory.agents.openrouter import read_key_state
 from black_factory.github import issues
-from black_factory.github.gh import GhError, gh
+from black_factory.github.gh import ACTIONS_APP, GhError, gh
 from black_factory.sandbox.container import SandboxError, docker
 from black_factory.settings.runner import RunnerSettings
 
@@ -15,7 +15,6 @@ NOT_CHECKED = (
     "the Actions policy that allows only pull_request_target",
     "Karen's key on GitHub",
 )
-_ACTIONS_APP = 15368  # GitHub Actions; nothing else may report a required check
 _RULES = ("deletion", "non_fast_forward", "pull_request")
 _CHECKS = ("checks", "go-ahead")
 _LOW_DOLLARS = 0.5
@@ -76,7 +75,7 @@ def judge_ruleset(ruleset: Mapping[str, Any]) -> list[str]:
     required = {
         item["context"]
         for item in checks.get("required_status_checks", [])
-        if item.get("integration_id") == _ACTIONS_APP
+        if item.get("integration_id") == ACTIONS_APP
     }
     problems = [f"the rule {name} is missing" for name in _RULES if name not in rules]
     problems += [f"{name} is not required" for name in _CHECKS if name not in required]

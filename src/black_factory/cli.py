@@ -3,7 +3,8 @@
 import argparse
 import sys
 
-from black_factory.commands import gate, run
+from black_factory.commands import deploy, gate, run
+from black_factory.deploy.shipment import NotAllowed
 from black_factory.runner.loop import AlreadyRunning
 from black_factory.settings.runner import SettingsError
 
@@ -14,11 +15,12 @@ def main() -> None:
     commands = parser.add_subparsers(required=True)
     run.add_commands(commands)
     gate.add_commands(commands)
+    deploy.add_commands(commands)
 
     args = parser.parse_args()
     try:
         args.run(args)
-    except (AlreadyRunning, SettingsError) as problem:
+    except (AlreadyRunning, NotAllowed, SettingsError) as problem:
         sys.exit(str(problem))
     except KeyboardInterrupt:
         sys.exit("stopped; the next start goes on where this one ended")

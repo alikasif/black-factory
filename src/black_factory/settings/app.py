@@ -11,11 +11,23 @@ from black_factory.settings.runner import SettingsError
 
 @with_config(ConfigDict(extra="forbid"))
 @dataclass(frozen=True)
+class DeploySettings:
+    """``target`` names the host that runs the app."""
+
+    target: str
+
+
+@with_config(ConfigDict(extra="forbid"))
+@dataclass(frozen=True)
 class AppSettings:
-    """``risky_paths`` are patterns inside the app; changes there need the owner."""
+    """``risky_paths`` are patterns inside the app; changes there need the owner.
+
+    An app without ``deploy`` is merged but never released.
+    """
 
     max_turns: int
     risky_paths: tuple[str, ...]
+    deploy: DeploySettings | None = None
 
 
 def load_app_settings(app_dir: Path) -> AppSettings:
