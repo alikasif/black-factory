@@ -2,4 +2,4 @@ max_turns = 80    # steps one agent run may take
 risky_paths = []  # extra paths, such as "src/auth/**", that wait for the owner
 
 [deploy]
-target = "cloud-run"
+target = "container-apps"

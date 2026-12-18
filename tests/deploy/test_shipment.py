@@ -9,7 +9,7 @@ from black_factory.deploy import shipment
 from black_factory.deploy.shipment import NotAllowed, check_go, find_apps
 
 ACTIONS = 15368
-DEPLOYED = 'max_turns = 5\nrisky_paths = []\n[deploy]\ntarget = "cloud-run"\n'
+DEPLOYED = 'max_turns = 5\nrisky_paths = []\n[deploy]\ntarget = "container-apps"\n'
 NOT_DEPLOYED = "max_turns = 5\nrisky_paths = []\n"
 
 type Run = dict[str, object]
