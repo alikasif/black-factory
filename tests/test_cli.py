@@ -11,7 +11,8 @@ from black_factory import cli
 from black_factory.agents.karen import KarenItem, KarenReport
 from black_factory.commands import cloud, deploy, gate
 from black_factory.deploy.shipment import NotAllowed
-from black_factory.targets.container_apps.setup import Account, Step
+from black_factory.targets.container_apps.account import Account
+from black_factory.targets.container_apps.setup import Step
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),

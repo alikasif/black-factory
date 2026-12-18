@@ -8,13 +8,13 @@ from functools import partial
 from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from black_factory.targets.container_apps.az import az, az_json
-from black_factory.targets.container_apps.setup import (
+from black_factory.targets.container_apps.account import (
     GROUP,
     Account,
     audience,
     copy_name,
 )
+from black_factory.targets.container_apps.az import az, az_json
 
 _RENEW_BEFORE = 300  # seconds before a login runs out
 # Set by each side's own connection, never passed on.

@@ -1,52 +1,38 @@
 """Everything that has to exist at Azure for one app, made with the owner's login."""
 
-import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 
-from black_factory.targets.container_apps.az import (
-    AzError,
-    az,
-    az_json,
-    json_file,
-    send,
+from black_factory.targets.container_apps.access import (
+    DEPLOYER,
+    IDENTITIES,
+    ROLE,
+    Identity,
+    assign_deployer,
+    create_identity,
+    create_role,
+    deployer_assigned,
+    register_app,
+    require_login,
+    role_exists,
+    trust_github,
 )
+from black_factory.targets.container_apps.account import (
+    ARM,
+    ENVIRONMENT,
+    GROUP,
+    PORT,
+    Account,
+    copy_name,
+    found,
+)
+from black_factory.targets.container_apps.az import az, az_json, send
 
-TARGET = "container-apps"  # the name in an app's factory.toml
-GROUP = "black-factory"
-ENVIRONMENT = "black-factory"
-PORT = 8080  # every version listens here; the image runs as a user, so not below 1024
 SAMPLE_IMAGE = "mcr.microsoft.com/dotnet/samples:aspnetapp"  # listens on 8080
-AZURE_CLI = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"  # Azure CLI's fixed client id
-_GRAPH = "https://graph.microsoft.com/v1.0"
-_ARM = "https://management.azure.com"
-_AUTH_API = "2024-03-01"
-_BUDGET_API = "2023-11-01"
 BUDGET = 400  # a month, in the billing currency: INR for this subscription
-ROLE = "black-factory-deployer"
-# Add versions, move traffic and labels, switch versions off. Nothing on the
-# sign-in (authConfigs), so no job can make an app public.
-_ROLE_ACTIONS = (
-    "Microsoft.App/containerApps/read",
-    "Microsoft.App/containerApps/write",
-    "Microsoft.App/containerApps/revisions/read",
-    "Microsoft.App/containerApps/revisions/activate/action",
-    "Microsoft.App/containerApps/revisions/deactivate/action",
-)
-_GITHUB = "https://token.actions.githubusercontent.com"
-_TOKEN_EXCHANGE = "api://AzureADTokenExchange"
-
-
-@dataclass(frozen=True)
-class Account:
-    """The subscription and directory ``az`` is signed in to, and the owner's id."""
-
-    name: str
-    subscription: str
-    tenant: str
-    owner: str  # the owner's object id in the directory
+_BUDGET_API = "2023-11-01"
 
 
 @dataclass(frozen=True)
@@ -57,44 +43,6 @@ class Step:
     what: str
     exists: Callable[[], bool] | None
     create: Callable[[], None]
-
-
-@dataclass(frozen=True)
-class Identity:
-    """A login without a key, for jobs in one GitHub ``environment`` only."""
-
-    name: str
-    environment: str
-
-
-DEPLOYER = Identity("black-factory-deployer", "prod")
-TESTER = Identity("black-factory-tester", "prod-test")
-IDENTITIES = (DEPLOYER, TESTER)
-
-
-def read_account() -> Account:
-    """Read who ``az`` is signed in as; every later call names this subscription."""
-    shown = az_json("account", "show")
-    owner = az("ad", "signed-in-user", "show", "--query", "id", "--output", "tsv")
-    return Account(shown["name"], shown["id"], shown["tenantId"], owner.strip())
-
-
-def copy_name(app: str) -> str:
-    """The name of the app's one copy at Azure."""
-    return f"{app}-prod"
-
-
-def audience(account: Account, app: str) -> str:
-    """The id that logins for the app's copy are issued for."""
-    return f"api://{account.tenant}/{copy_name(app)}"
-
-
-def identity_id(account: Account, identity: Identity, kind: str) -> str:
-    """``kind`` is ``clientId`` (to log in as it) or ``principalId`` (to admit it)."""
-    return az(
-        *("identity", "show", "--name", identity.name, "--resource-group", GROUP),
-        *("--subscription", account.subscription, "--query", kind, "--output", "tsv"),
-    ).strip()
 
 
 def list_steps(
@@ -121,7 +69,7 @@ def list_steps(
         Step(
             f"environment {ENVIRONMENT}, storing no logs",
             partial(
-                _found, "containerapp", "env", "show", "--name", ENVIRONMENT, *group
+                found, "containerapp", "env", "show", "--name", ENVIRONMENT, *group
             ),
             partial(_create_environment, region, group),
         ),
@@ -132,17 +80,17 @@ def list_steps(
         ],
         Step(
             f"role {ROLE}: versions and traffic only, nothing on the sign-in",
-            partial(_role_exists, account),
-            partial(_create_role, account),
+            partial(role_exists, account),
+            partial(create_role, account),
         ),
         Step(
             f"app registration {name}, for logins to the app",
             None,
-            partial(_register, account, app),
+            partial(register_app, account, app),
         ),
         Step(
             f"{name} with Microsoft's sample app, at most 1 container",
-            partial(_found, "containerapp", "show", "--name", name, *group),
+            partial(found, "containerapp", "show", "--name", name, *group),
             partial(_create_copy, name, group),
         ),
         Step(
@@ -152,17 +100,17 @@ def list_steps(
         ),
         Step(
             f"{DEPLOYER.name} may release {name}, nothing else",
-            partial(_deployer_assigned, account, app),
-            partial(_assign_deployer, account, app),
+            partial(deployer_assigned, account, app),
+            partial(assign_deployer, account, app),
         ),
         Step(
             f"sign-in on {name}: 401 without a login; admits the owner and both logins",
             None,
-            partial(_require_login, account, app),
+            partial(require_login, account, app),
         ),
         Step(
             f"budget alert: email to the subscription's owners at {BUDGET} a month",
-            partial(_found, "rest", "--method", "GET", "--url", _budget(account)),
+            partial(found, "rest", "--method", "GET", "--url", _budget(account)),
             partial(_create_budget, account),
         ),
     ]
@@ -176,14 +124,6 @@ def create_all(steps: Iterable[Step]) -> None:
             continue
         step.create()
         print(f"done: {step.what}")
-
-
-def _found(*show: str) -> bool:
-    try:
-        az(*show)
-    except AzError:
-        return False
-    return True
 
 
 def _registered(where: tuple[str, ...]) -> bool:
@@ -251,90 +191,6 @@ def _pin_traffic(name: str, group: tuple[str, ...]) -> None:
     )
 
 
-def _register(account: Account, app: str) -> None:
-    """The app registration, with a scope the Azure CLI may ask logins for."""
-    name = copy_name(app)
-    uri = audience(account, app)
-    scope_id = str(uuid.uuid5(uuid.NAMESPACE_URL, uri))
-    scope = {
-        "id": scope_id,
-        "value": "user_impersonation",
-        "type": "User",
-        "isEnabled": True,
-        "adminConsentDisplayName": f"Call {name}",
-        "adminConsentDescription": f"Call {name} as the signed-in user",
-        "userConsentDisplayName": f"Call {name}",
-        "userConsentDescription": f"Call {name} as you",
-    }
-    api = {"requestedAccessTokenVersion": 2, "oauth2PermissionScopes": [scope]}
-    url = f"{_GRAPH}/applications(uniqueName='{name}')"
-    send(
-        "PATCH",
-        url,
-        {
-            "displayName": name,
-            "signInAudience": "AzureADMyOrg",
-            "identifierUris": [uri],
-            "api": api,
-        },
-        prefer="create-if-missing",
-    )
-    # A scope can only be pre-authorized once it exists, so this comes second.
-    send(
-        "PATCH",
-        url,
-        {
-            "api": {
-                **api,
-                "preAuthorizedApplications": [
-                    {"appId": AZURE_CLI, "delegatedPermissionIds": [scope_id]}
-                ],
-            }
-        },
-    )
-    if not _found("ad", "sp", "show", "--id", uri):
-        az("ad", "sp", "create", "--id", uri)
-
-
-def _require_login(account: Account, app: str) -> None:
-    """Azure's sign-in: 401 before the app sees a request without a valid login."""
-    uri = audience(account, app)
-    app_id = az(
-        "ad", "app", "show", "--id", uri, "--query", "appId", "--output", "tsv"
-    ).strip()
-    entra = {
-        "enabled": True,
-        "registration": {
-            "clientId": app_id,
-            "openIdIssuer": f"https://login.microsoftonline.com/{account.tenant}/v2.0",
-        },
-        "validation": {
-            "allowedAudiences": [app_id, uri],
-            "defaultAuthorizationPolicy": {
-                "allowedPrincipals": {
-                    "identities": [
-                        account.owner,
-                        *(identity_id(account, i, "principalId") for i in IDENTITIES),
-                    ]
-                }
-            },
-        },
-    }
-    config = {
-        "properties": {
-            "platform": {"enabled": True},
-            "globalValidation": {"unauthenticatedClientAction": "Return401"},
-            "identityProviders": {"azureActiveDirectory": entra},
-        }
-    }
-    url = (
-        f"{_ARM}/subscriptions/{account.subscription}/resourceGroups/{GROUP}"
-        f"/providers/Microsoft.App/containerApps/{copy_name(app)}"
-        f"/authConfigs/current?api-version={_AUTH_API}"
-    )
-    send("PUT", url, config)
-
-
 def _login_steps(
     identity: Identity,
     region: str,
@@ -348,92 +204,20 @@ def _login_steps(
     return [
         Step(
             f"login {identity.name}, without a key",
-            partial(_found, "identity", "show", "--name", identity.name, *group),
-            partial(_create_identity, identity, region, group),
+            partial(found, "identity", "show", "--name", identity.name, *group),
+            partial(create_identity, identity, region, group),
         ),
         Step(
             f"{identity.name} trusts jobs in GitHub environment {identity.environment}",
-            partial(_found, "identity", "federated-credential", "show", *trust),
-            partial(_trust_github, trust, subjects[identity.environment]),
+            partial(found, "identity", "federated-credential", "show", *trust),
+            partial(trust_github, trust, subjects[identity.environment]),
         ),
     ]
 
 
-def _create_identity(identity: Identity, region: str, group: tuple[str, ...]) -> None:
-    az("identity", "create", "--name", identity.name, *group, "--location", region)
-
-
-def _trust_github(trust: tuple[str, ...], subject: str) -> None:
-    """Jobs whose signed statement names exactly ``subject`` may log in."""
-    az(
-        *("identity", "federated-credential", "create", *trust),
-        *("--issuer", _GITHUB, "--subject", subject, "--audiences", _TOKEN_EXCHANGE),
-    )
-
-
-def _group_id(account: Account) -> str:
-    return f"/subscriptions/{account.subscription}/resourceGroups/{GROUP}"
-
-
-def _role_exists(account: Account) -> bool:
-    found = az_json(
-        *("role", "definition", "list", "--name", ROLE),
-        *("--scope", _group_id(account), "--subscription", account.subscription),
-    )
-    return bool(found)
-
-
-def _create_role(account: Account) -> None:
-    role = {
-        "Name": ROLE,
-        "Description": "Adds versions of a black-factory app and moves its traffic",
-        "Actions": list(_ROLE_ACTIONS),
-        "NotActions": [],
-        "AssignableScopes": [_group_id(account)],
-    }
-    with json_file(role) as file:
-        az(
-            *("role", "definition", "create", "--role-definition", str(file)),
-            *("--subscription", account.subscription),
-        )
-
-
-def _app_id(account: Account, app: str) -> str:
-    return (
-        f"{_group_id(account)}/providers/Microsoft.App/containerApps/{copy_name(app)}"
-    )
-
-
-def _deployer_assigned(account: Account, app: str) -> bool:
-    found = az_json(
-        *(
-            "role",
-            "assignment",
-            "list",
-            "--role",
-            ROLE,
-            "--scope",
-            _app_id(account, app),
-        ),
-        *("--assignee", identity_id(account, DEPLOYER, "principalId")),
-        *("--subscription", account.subscription),
-    )
-    return bool(found)
-
-
-def _assign_deployer(account: Account, app: str) -> None:
-    az(
-        *("role", "assignment", "create", "--role", ROLE),
-        *("--scope", _app_id(account, app)),
-        *("--assignee-object-id", identity_id(account, DEPLOYER, "principalId")),
-        *("--assignee-principal-type", "ServicePrincipal"),
-        *("--subscription", account.subscription),
-    )
-
-
 def _budget(account: Account) -> str:
     return (
-        f"{_ARM}/subscriptions/{account.subscription}/providers/Microsoft.Consumption"
+        f"{ARM}/subscriptions/{account.subscription}/providers/Microsoft.Consumption"
         f"/budgets/{GROUP}?api-version={_BUDGET_API}"
     )
 
