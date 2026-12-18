@@ -10,8 +10,11 @@ import pytest
 from black_factory import cli
 from black_factory.agents.karen import KarenItem, KarenReport
 from black_factory.commands import cloud, deploy, gate
+from black_factory.deploy.release import Staged
 from black_factory.deploy.shipment import NotAllowed
-from black_factory.targets.container_apps.setup import Account, Step
+from black_factory.targets.container_apps.account import Account
+from black_factory.targets.container_apps.setup import Step
+from black_factory.targets.target import Release, Version
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),
@@ -233,3 +236,29 @@ def test_cloud_setup_refuses_an_app_not_released_there(
 
 def _must_not_run() -> None:
     raise AssertionError("created without a yes")
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_deploy_stage_adds_each_app_without_traffic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    staged: list[tuple[Release, str]] = []
+
+    class _Host:
+        def store_image(self, release: Release, archive: Path) -> str:
+            return f"image-from-{archive.name}"
+
+    def fake_stage(target: object, release: Release, image: str) -> Staged:
+        staged.append((release, image))
+        new = Version(f"{release.app}-prod--pr-7", "https://x", release.commit)
+        return Staged(new, (new, new))
+
+    monkeypatch.setattr(deploy, "find_target", lambda name: _Host())
+    monkeypatch.setattr(deploy, "stage", fake_stage)
+
+    _run(monkeypatch, "deploy", "stage", "--pull=7", "--merged=abc", "--apps=web")
+
+    assert staged == [(Release("web", 7, "abc"), "image-from-web.tar")]
+    assert capsys.readouterr().out == (
+        "web: version web-prod--pr-7 answers /health and has no traffic yet\n"
+    )

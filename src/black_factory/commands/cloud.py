@@ -11,16 +11,14 @@ from black_factory.github.environments import (
 )
 from black_factory.settings.app import load_app_settings
 from black_factory.settings.runner import SettingsError
-from black_factory.targets.container_apps.open import open_app
-from black_factory.targets.container_apps.setup import (
-    IDENTITIES,
+from black_factory.targets.container_apps.access import IDENTITIES, identity_id
+from black_factory.targets.container_apps.account import (
     TARGET,
     Account,
-    create_all,
-    identity_id,
-    list_steps,
     read_account,
 )
+from black_factory.targets.container_apps.open import open_app
+from black_factory.targets.container_apps.setup import create_all, list_steps
 
 _REGION = "eastus"
 

@@ -7,14 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from black_factory.targets.container_apps import setup
+from black_factory.targets.container_apps import access, account, setup
+from black_factory.targets.container_apps.access import AZURE_CLI
+from black_factory.targets.container_apps.account import Account
 from black_factory.targets.container_apps.az import AzError
-from black_factory.targets.container_apps.setup import (
-    AZURE_CLI,
-    Account,
-    create_all,
-    list_steps,
-)
+from black_factory.targets.container_apps.setup import create_all, list_steps
 
 ACCOUNT = Account(
     name="test subscription",
@@ -81,9 +78,10 @@ class FakeAzure:
 def azure(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], FakeAzure]:
     def _make(exists: bool) -> FakeAzure:
         fake = FakeAzure(exists)
-        monkeypatch.setattr(setup, "az", fake.az)
-        monkeypatch.setattr(setup, "az_json", fake.az_json)
-        monkeypatch.setattr(setup, "send", fake.send)
+        for module in (account, access, setup):
+            for name in ("az", "az_json", "send"):
+                if hasattr(module, name):
+                    monkeypatch.setattr(module, name, getattr(fake, name))
         create_all(list_steps(ACCOUNT, "eastus", "web", SUBJECTS))
         return fake
 

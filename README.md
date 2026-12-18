@@ -40,6 +40,14 @@ Needs the Azure command line `az`, signed in with `az login`, and your own `gh` 
 - `uv run black-factory open <app>` serves the private app at `http://localhost:8080`,
   adding your login to each request.
 
+After a merge that changes a deployed app, the workflow `Deploy` pushes its image to
+`ghcr.io/alikasif/black-factory/<app>` and adds it as a new version without traffic,
+named after the PR (`<app>-prod--pr-<number>`), plus two copies for Karen's tests.
+
+**Once per app:** GitHub makes a new image package private, and Azure cannot fetch a
+private image. After the first release fails for that reason, open the package on
+GitHub, choose Package settings, Change visibility, Public, then "Re-run failed jobs".
+
 ## Change it
 
 - `uv run pytest` runs the free tests. They need Docker.

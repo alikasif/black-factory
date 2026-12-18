@@ -1,5 +1,6 @@
-# Releases the apps that a merged PR changed. For now it only builds them. GitHub
-# always takes this file, and the code it runs, from main.
+# Releases the apps that a merged PR changed. For now it builds them and adds each
+# new version at Azure, without traffic. GitHub always takes this file, and the
+# code it runs, from main.
 name: Deploy
 
 on:
@@ -63,6 +64,7 @@ jobs:
           mkdir images
           for app in $APPS; do
             docker build --build-arg "APP=$app" --tag "$app" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
               --file image/app/Dockerfile "apps/$app"
             docker save --output "images/$app.tar" "$app"
           done
@@ -72,3 +74,47 @@ jobs:
           path: images/
           if-no-files-found: error
           retention-days: 7
+
+  # Stores each image and adds it at Azure as a new version without traffic, plus
+  # two copies for Karen. Runs main's code with the deployer's login, never the
+  # app's code; the image is pushed, not run.
+  stage:
+    needs: [shipment, build]
+    if: needs.shipment.outputs.apps != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write # the deployer's login, without a stored key
+      packages: write # GitHub's image store
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: images
+          path: images
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true # its role is on one app, not the subscription
+      - name: Log in to GitHub's image store
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+      - name: Add each new version, without traffic
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          PULL: ${{ github.event.pull_request.number }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
+          APPS: ${{ needs.shipment.outputs.apps }}
+        run: |
+          uv run --locked --no-dev black-factory deploy stage \
+            --pull "$PULL" --merged "$MERGED" --apps "$APPS"

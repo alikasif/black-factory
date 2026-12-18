@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from black_factory.commands import cloud, deploy, gate, run
+from black_factory.deploy.release import ReleaseFailed
 from black_factory.deploy.shipment import NotAllowed
 from black_factory.runner.loop import AlreadyRunning
 from black_factory.settings.runner import SettingsError
@@ -22,7 +23,13 @@ def main() -> None:
     args = parser.parse_args()
     try:
         args.run(args)
-    except (AlreadyRunning, AzError, NotAllowed, SettingsError) as problem:
+    except (
+        AlreadyRunning,
+        AzError,
+        NotAllowed,
+        ReleaseFailed,
+        SettingsError,
+    ) as problem:
         sys.exit(str(problem))
     except KeyboardInterrupt:
         sys.exit("stopped; the next start goes on where this one ended")
