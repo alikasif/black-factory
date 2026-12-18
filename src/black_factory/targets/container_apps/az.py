@@ -5,6 +5,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -48,15 +50,22 @@ def az_json(*args: str) -> Any:
     return json.loads(az(*args, "--output", "json"))
 
 
-def send(method: str, url: str, body: dict[str, Any], prefer: str = "") -> None:
-    """Send ``body`` to an Azure or Microsoft Graph ``url``.
+@contextmanager
+def json_file(body: dict[str, Any]) -> Generator[Path]:
+    """``body`` in a file for as long as it is needed, for options that take one.
 
-    The JSON goes through a file, so no shell on any machine can change it.
+    JSON goes through a file, so no shell on any machine can change it.
     """
-    headers = ("--headers", "Content-Type=application/json")
-    if prefer:
-        headers = (*headers, f"Prefer={prefer}")
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "body.json"
         file.write_text(json.dumps(body), encoding="utf-8")
+        yield file
+
+
+def send(method: str, url: str, body: dict[str, Any], prefer: str = "") -> None:
+    """Send ``body`` to an Azure or Microsoft Graph ``url``."""
+    headers = ("--headers", "Content-Type=application/json")
+    if prefer:
+        headers = (*headers, f"Prefer={prefer}")
+    with json_file(body) as file:
         az("rest", "--method", method, "--url", url, "--body", f"@{file}", *headers)

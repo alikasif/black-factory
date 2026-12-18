@@ -12,7 +12,7 @@ from black_factory.runner.loop import Factory, only_one
 from black_factory.sandbox.container import PREFIX, build_images, remove_containers
 from black_factory.settings.runner import RunnerSettings, load_runner_settings
 
-_REPO = "alikasif/black-factory"
+REPO = "alikasif/black-factory"
 _HOME = Path.home() / ".black-factory"
 
 
@@ -27,7 +27,7 @@ def add_commands(
     doctor = commands.add_parser("doctor", help="check the PC, keys and repository")
     doctor.set_defaults(run=_doctor)
     for command in (run, doctor):
-        command.add_argument("--repo", default=_REPO, help="owner/name")
+        command.add_argument("--repo", default=REPO, help="owner/name")
 
 
 def _run(args: argparse.Namespace) -> None:

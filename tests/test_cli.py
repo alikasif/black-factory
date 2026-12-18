@@ -158,10 +158,7 @@ def app_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_cloud_setup_changes_nothing_without_a_yes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    steps = [Step("thing one", None, _must_not_run)]
-    monkeypatch.setattr(cloud, "read_account", lambda: ACCOUNT)
-    monkeypatch.setattr(cloud, "list_steps", lambda *_: steps)
-    monkeypatch.setattr("builtins.input", lambda _: "n")
+    _fake_cloud(monkeypatch, [Step("thing one", None, _must_not_run)], "n")
 
     _run(monkeypatch, "cloud", "setup", "--app", "web")
 
@@ -169,6 +166,61 @@ def test_cloud_setup_changes_nothing_without_a_yes(
     assert "subscription: test subscription" in out
     assert "thing one" in out
     assert "nothing changed" in out
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_cloud_setup_sets_the_github_environments_after_azure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    done: list[str] = []
+    github = _fake_cloud(
+        monkeypatch, [Step("azure", None, lambda: done.append("azure"))], "y"
+    )
+
+    _run(monkeypatch, "cloud", "setup", "--app", "web")
+
+    assert done == ["azure"]
+    assert github == [
+        ("environment", "prod"),
+        ("variable", "AZURE_CLIENT_ID", "clientId-of-black-factory-deployer", "prod"),
+        ("environment", "prod-test"),
+        (
+            "variable",
+            "AZURE_CLIENT_ID",
+            "clientId-of-black-factory-tester",
+            "prod-test",
+        ),
+        ("variable", "AZURE_TENANT_ID", "tenant", ""),
+        ("variable", "AZURE_SUBSCRIPTION_ID", "sub", ""),
+        ("variable", "AZURE_REGION", "eastus", ""),
+    ]
+
+
+def _fake_cloud(
+    monkeypatch: pytest.MonkeyPatch, steps: list[Step], answer: str
+) -> list[tuple[str, ...]]:
+    """Azure and GitHub as fakes; returns what was set at GitHub."""
+    github: list[tuple[str, ...]] = []
+    monkeypatch.setattr(cloud, "read_account", lambda: ACCOUNT)
+    monkeypatch.setattr(cloud, "list_steps", lambda *_: steps)
+    monkeypatch.setattr(cloud, "login_subject", lambda repo, env: f"{repo}:{env}")
+    monkeypatch.setattr(
+        cloud, "identity_id", lambda _, identity, kind: f"{kind}-of-{identity.name}"
+    )
+    monkeypatch.setattr(
+        cloud,
+        "create_environment",
+        lambda _, name: github.append(("environment", name)),
+    )
+    monkeypatch.setattr(
+        cloud,
+        "set_variable",
+        lambda _, name, value, environment="": github.append(
+            ("variable", name, value, environment)
+        ),
+    )
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    return github
 
 
 @pytest.mark.usefixtures("app_folder")

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +24,8 @@ ACCOUNT = Account(
 )
 APP_ID = "00000000-0000-0000-0000-00000000000d"
 URI = f"api://{ACCOUNT.tenant}/web-prod"
+SUBJECTS = {"prod": "repo:o@1/r@2:environment:prod", "prod-test": "repo:o@1/r@2:..."}
+GROUP_ID = f"/subscriptions/{ACCOUNT.subscription}/resourceGroups/black-factory"
 
 
 @dataclass
@@ -32,9 +35,17 @@ class FakeAzure:
     exists: bool
     calls: list[tuple[str, ...]] = field(default_factory=list)
     sent: list[tuple[str, str, dict[str, object]]] = field(default_factory=list)
+    role: dict[str, object] = field(default_factory=dict)
 
     def az(self, *args: str) -> str:
         self.calls.append(args)
+        if args[:2] == ("identity", "show") and "--query" in args:
+            return f"{args[args.index('--query') + 1]}-of-{_value(args, '--name')}\n"
+        if args[:3] == ("role", "definition", "create"):
+            file = _value(args, "--role-definition")
+            self.role = json.loads(Path(file).read_text(encoding="utf-8"))
+        if args[:3] == ("rest", "--method", "GET") and not self.exists:
+            raise AzError("not found")
         if args[:2] == ("group", "exists"):
             return "true\n" if self.exists else "false\n"
         if args[:2] == ("provider", "show"):
@@ -51,6 +62,8 @@ class FakeAzure:
             return {"traffic": [{"latestRevision": not self.exists, "weight": 100}]}
         if args[:2] == ("containerapp", "show"):
             return {"properties": {"latestRevisionName": "web-prod--first"}}
+        if args[:3] in (("role", "definition", "list"), ("role", "assignment", "list")):
+            return [{"id": "x"}] if self.exists else []
         raise AssertionError(f"unexpected az call {args}")
 
     def send(self, method: str, url: str, body: dict[str, object], **_: str) -> None:
@@ -71,7 +84,7 @@ def azure(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], FakeAzure]:
         monkeypatch.setattr(setup, "az", fake.az)
         monkeypatch.setattr(setup, "az_json", fake.az_json)
         monkeypatch.setattr(setup, "send", fake.send)
-        create_all(list_steps(ACCOUNT, "eastus", "web"))
+        create_all(list_steps(ACCOUNT, "eastus", "web", SUBJECTS))
         return fake
 
     return _make
@@ -86,15 +99,23 @@ def test_everything_is_created_when_nothing_exists(
         ("provider", "register"),
         ("group", "create"),
         ("containerapp", "env"),
+        ("identity", "create"),
+        ("identity", "federated-credential"),
+        ("identity", "create"),
+        ("identity", "federated-credential"),
+        ("role", "definition"),
         ("ad", "sp"),
         ("containerapp", "create"),
+        ("role", "assignment"),
     ]
+    assert any(m == "PUT" and "/budgets/" in url for m, url, _ in fake.sent)
 
 
 def test_a_second_run_creates_nothing(azure: Callable[[bool], FakeAzure]) -> None:
     fake = azure(True)
 
     assert fake.created() == []
+    assert not any("budgets" in url for _, url, _ in fake.sent)
     assert not any(
         call[:3] == ("containerapp", "ingress", "traffic") for call in fake.calls
     )
@@ -132,7 +153,9 @@ def test_every_azure_resource_call_names_the_subscription(
     fake = azure(False)
 
     for call in fake.calls:
-        if call[0] != "ad":
+        if call[0] == "rest":  # its URL names the subscription
+            assert f"/subscriptions/{ACCOUNT.subscription}/" in _value(call, "--url")
+        elif call[0] != "ad":
             assert _value(call, "--subscription") == ACCOUNT.subscription, call
 
 
@@ -154,7 +177,7 @@ def test_the_registration_lets_the_azure_cli_ask_for_logins(
     assert all(body.get("identifierUris", [URI]) == [URI] for body in registration)
 
 
-def test_the_app_answers_401_without_a_login_and_admits_only_the_owner(
+def test_the_app_answers_401_and_admits_only_the_owner_and_the_two_logins(
     azure: Callable[[bool], FakeAzure],
 ) -> None:
     fake = azure(True)
@@ -176,10 +199,79 @@ def test_the_app_answers_401_without_a_login_and_admits_only_the_owner(
     assert entra["validation"] == {
         "allowedAudiences": [APP_ID, URI],
         "defaultAuthorizationPolicy": {
-            "allowedPrincipals": {"identities": [ACCOUNT.owner]}
+            "allowedPrincipals": {
+                "identities": [
+                    ACCOUNT.owner,
+                    "principalId-of-black-factory-deployer",
+                    "principalId-of-black-factory-tester",
+                ]
+            }
         },
     }
     assert "clientSecretSettingName" not in json.dumps(body)
+
+
+def test_each_login_trusts_only_jobs_in_its_own_github_environment(
+    azure: Callable[[bool], FakeAzure],
+) -> None:
+    fake = azure(False)
+
+    trusts = [
+        call
+        for call in fake.calls
+        if call[:3] == ("identity", "federated-credential", "create")
+    ]
+    assert [(_value(c, "--identity-name"), _value(c, "--subject")) for c in trusts] == [
+        ("black-factory-deployer", SUBJECTS["prod"]),
+        ("black-factory-tester", SUBJECTS["prod-test"]),
+    ]
+    for call in trusts:
+        assert _value(call, "--issuer") == "https://token.actions.githubusercontent.com"
+        assert _value(call, "--audiences") == "api://AzureADTokenExchange"
+
+
+def test_the_deployer_role_cannot_touch_the_sign_in(
+    azure: Callable[[bool], FakeAzure],
+) -> None:
+    role = azure(False).role
+
+    actions = role["Actions"]
+    assert isinstance(actions, list)
+    assert all(action.startswith("Microsoft.App/containerApps/") for action in actions)
+    assert not any("authConfigs" in action or "*" in action for action in actions)
+    assert role["AssignableScopes"] == [GROUP_ID]
+
+
+def test_the_deployer_may_release_this_app_only(
+    azure: Callable[[bool], FakeAzure],
+) -> None:
+    assignment = _call(azure(False), "role", "assignment", "create")
+
+    assert _value(assignment, "--role") == "black-factory-deployer"
+    assert _value(assignment, "--assignee-object-id") == (
+        "principalId-of-black-factory-deployer"
+    )
+    assert _value(assignment, "--scope") == (
+        f"{GROUP_ID}/providers/Microsoft.App/containerApps/web-prod"
+    )
+
+
+def test_a_budget_alert_mails_the_owners_at_400_a_month(
+    azure: Callable[[bool], FakeAzure],
+) -> None:
+    fake = azure(False)
+
+    _, url, body = next(sent for sent in fake.sent if "budgets" in sent[1])
+    assert url.startswith(
+        f"https://management.azure.com/subscriptions/{ACCOUNT.subscription}/"
+        "providers/Microsoft.Consumption/budgets/black-factory?"
+    )
+    budget = body["properties"]
+    assert isinstance(budget, dict)
+    assert (budget["amount"], budget["timeGrain"]) == (400, "Monthly")
+    alerts = budget["notifications"].values()
+    assert sorted(alert["threshold"] for alert in alerts) == [80, 100]
+    assert all(alert["contactRoles"] == ["Owner"] for alert in alerts)
 
 
 def _call(fake: FakeAzure, *start: str) -> tuple[str, ...]:
