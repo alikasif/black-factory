@@ -33,9 +33,9 @@ def copy_name(app: str) -> str:
     return f"{app}-prod"
 
 
-def audience(account: Account, app: str) -> str:
+def audience(tenant: str, app: str) -> str:
     """The id that logins for the app's copy are issued for."""
-    return f"api://{account.tenant}/{copy_name(app)}"
+    return f"api://{tenant}/{copy_name(app)}"
 
 
 def group_id(account: Account) -> str:

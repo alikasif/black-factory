@@ -56,7 +56,7 @@ def open_app(account: Account, app: str, port: int) -> None:
         "--output",
         "tsv",
     )
-    login = Login(partial(_owner_login, audience(account, app)))
+    login = Login(partial(_owner_login, audience(account.tenant, app)))
     server = make_server(f"https://{host.strip()}", login, port)
     print(f"{app} is at http://localhost:{port} (Ctrl+C to stop)")
     with server:

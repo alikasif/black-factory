@@ -56,7 +56,7 @@ def identity_id(account: Account, identity: Identity, kind: str) -> str:
 def register_app(account: Account, app: str) -> None:
     """The app registration, with a scope the Azure CLI may ask logins for."""
     name = copy_name(app)
-    uri = audience(account, app)
+    uri = audience(account.tenant, app)
     scope_id = str(uuid.uuid5(uuid.NAMESPACE_URL, uri))
     scope = {
         "id": scope_id,
@@ -100,7 +100,7 @@ def register_app(account: Account, app: str) -> None:
 
 def require_login(account: Account, app: str) -> None:
     """Azure's sign-in: 401 before the app sees a request without a valid login."""
-    uri = audience(account, app)
+    uri = audience(account.tenant, app)
     app_id = az(
         "ad", "app", "show", "--id", uri, "--query", "appId", "--output", "tsv"
     ).strip()
