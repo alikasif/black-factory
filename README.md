@@ -30,10 +30,13 @@ An app with a `[deploy]` section in its `factory.toml` runs at Azure Container A
 as one private copy, `<app>-prod`. Only logins from the owner's Azure directory get in;
 everyone else gets 401.
 
-Needs the Azure command line `az`, signed in with `az login`.
+Needs the Azure command line `az`, signed in with `az login`, and your own `gh` login.
 
 - `uv run black-factory cloud setup --app <app>` shows what it will create at Azure and
-  asks before it starts. Running it again changes nothing.
+  GitHub and asks before it starts. Running it again changes nothing. Besides the copy,
+  it makes two logins without keys (one for releasing, one for Karen's tests), each
+  trusted only from its GitHub environment (`prod`, `prod-test`), and a budget alert
+  that emails the subscription's owners.
 - `uv run black-factory open <app>` serves the private app at `http://localhost:8080`,
   adding your login to each request.
 
