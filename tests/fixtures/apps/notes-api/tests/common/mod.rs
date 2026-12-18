@@ -5,6 +5,7 @@
 
 use std::net::TcpListener;
 use std::process::{Child, Command};
+use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -14,8 +15,13 @@ pub struct Server {
     base_url: String,
 }
 
+/// Held while a server starts. A port is free until the server has taken it, so two
+/// tests starting at once could get the same one, and then share a server.
+static STARTING: Mutex<()> = Mutex::new(());
+
 /// Starts the server on a free port and waits until `GET /health` answers.
 pub fn start() -> Server {
+    let _one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     let port = TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
         .expect("a free port")
