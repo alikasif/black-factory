@@ -24,6 +24,19 @@ shows where it stands:
 
 Each ticket's agent conversations and costs are kept in `~/.black-factory/runs`.
 
+## Release it
+
+An app with a `[deploy]` section in its `factory.toml` runs at Azure Container Apps,
+as one private copy, `<app>-prod`. Only logins from the owner's Azure directory get in;
+everyone else gets 401.
+
+Needs the Azure command line `az`, signed in with `az login`.
+
+- `uv run black-factory cloud setup --app <app>` shows what it will create at Azure and
+  asks before it starts. Running it again changes nothing.
+- `uv run black-factory open <app>` serves the private app at `http://localhost:8080`,
+  adding your login to each request.
+
 ## Change it
 
 - `uv run pytest` runs the free tests. They need Docker.

@@ -9,13 +9,15 @@ import pytest
 
 from black_factory import cli
 from black_factory.agents.karen import KarenItem, KarenReport
-from black_factory.commands import deploy, gate
+from black_factory.commands import cloud, deploy, gate
 from black_factory.deploy.shipment import NotAllowed
+from black_factory.targets.container_apps.setup import Account, Step
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),
     *("--human=skipped", "--human-needed=false"),
 ]
+ACCOUNT = Account("test subscription", "sub", "tenant", "owner")
 SHIPMENT = ["deploy", "shipment", "--repo=o/r", "--head=abc", "--merged=def"]
 
 
@@ -134,3 +136,48 @@ def test_wrong_settings_are_reported_without_a_traceback(
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+@pytest.fixture
+def app_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An app ``web`` released to Container Apps, and ``tool`` that is not."""
+    for app, section in (
+        ("web", '[deploy]\ntarget = "container-apps"\n'),
+        ("tool", ""),
+    ):
+        folder = tmp_path / "apps" / app
+        folder.mkdir(parents=True)
+        (folder / "factory.toml").write_text(
+            f"max_turns = 5\nrisky_paths = []\n{section}"
+        )
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_cloud_setup_changes_nothing_without_a_yes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    steps = [Step("thing one", None, _must_not_run)]
+    monkeypatch.setattr(cloud, "read_account", lambda: ACCOUNT)
+    monkeypatch.setattr(cloud, "list_steps", lambda *_: steps)
+    monkeypatch.setattr("builtins.input", lambda _: "n")
+
+    _run(monkeypatch, "cloud", "setup", "--app", "web")
+
+    out = capsys.readouterr().out
+    assert "subscription: test subscription" in out
+    assert "thing one" in out
+    assert "nothing changed" in out
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_cloud_setup_refuses_an_app_not_released_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(SystemExit, match="tool is not released to container-apps"):
+        _run(monkeypatch, "cloud", "setup", "--app", "tool")
+
+
+def _must_not_run() -> None:
+    raise AssertionError("created without a yes")
