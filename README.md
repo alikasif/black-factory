@@ -49,8 +49,9 @@ After a merge that changes a deployed app, the workflow `Deploy`:
 4. on her go, moves all traffic to the new version. If `/health` fails right after,
    the previous version gets the traffic back. Her copies are switched off.
 
-A no from Karen, or any failed step, leaves `prod` as it was. Releases run one at a
-time.
+A no from Karen, or any failed step, leaves `prod` as it was, and opens an issue
+labelled `ready-for-human` that names the failed steps and links the run. A re-run
+that stops again adds to that issue. Releases run one at a time.
 
 **Going back by hand:** list the versions, then give one of them all traffic.
 
