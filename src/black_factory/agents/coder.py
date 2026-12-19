@@ -4,6 +4,7 @@ from pathlib import Path
 
 from black_factory.agents.goose import AgentRun, run_agent
 from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.tool_server import ToolBox
 from black_factory.tickets.ticket import Ticket
 
 _RECIPE = Path(__file__).parent / "recipes" / "coder.yaml"
@@ -30,12 +31,13 @@ def write_change(
     }
     if feedback is not None:
         inputs["What was wrong with the previous attempt"] = feedback
+    box = ToolBox(sandbox.name)
     run = AgentRun(
         recipe=_RECIPE,
-        tools=("run", "write_file", "replace_text"),
+        tools=(box.run, box.write_file, box.replace_text),
         inputs=inputs,
         model=model,
         max_turns=max_turns,
         timeout_s=_TIMEOUT_S,
     )
-    run_agent(run, sandbox, key)
+    run_agent(run, key)

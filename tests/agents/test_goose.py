@@ -12,6 +12,7 @@ import pytest
 from black_factory.agents import goose
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
 from black_factory.sandbox.container import GOOSE_IMAGE, Sandbox
+from black_factory.sandbox.tool_server import ToolBox
 from tests.fake_model import FakeModel, call, say
 
 pytestmark = [
@@ -42,7 +43,7 @@ def run(tmp_path: Path) -> AgentRun:
     recipe.write_text(RECIPE)
     return AgentRun(
         recipe=recipe,
-        tools=("run", "write_file"),
+        tools=(),  # set by ``ask``, once the sandbox exists
         inputs={},
         model="fake/model",
         max_turns=5,
@@ -64,7 +65,8 @@ def ask(work: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., dict]:
     def _ask(model: FakeModel, run: AgentRun) -> dict[str, object]:
         monkeypatch.setattr(goose, "OPENROUTER", model.url)
         with model, Sandbox(work, network=False) as sandbox:
-            return run_agent(run, sandbox, KEY)
+            box = ToolBox(sandbox.name)
+            return run_agent(replace(run, tools=(box.run, box.write_file)), KEY)
 
     return _ask
 

@@ -1,7 +1,8 @@
-"""The only tools an agent gets. Each one acts inside the sandbox container.
+"""The only tools an agent gets, served to Goose over HTTP.
 
-Goose, in its own container, calls them over HTTP with a password made for one
-run. The server runs here, because only this machine may run docker commands.
+Goose, in its own container, calls them with a password made for one run. The
+server runs here, because the tools act from here: ``ToolBox`` inside a sandbox
+container, which only this machine may run commands in.
 """
 
 import hmac
@@ -11,7 +12,7 @@ import shlex
 import socket
 import threading
 import time
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -28,6 +29,9 @@ _WORK = "/work"
 _COMMAND_TIMEOUT_S = 180  # also told to the agent, in ``ToolBox.run``
 _FILE_TIMEOUT_S = 30
 _MAX_ANSWER = 20_000
+
+# A tool: its name, parameters and docstring are what the agent sees.
+type Tool = Callable[..., str]
 
 
 class ToolBox:
@@ -80,10 +84,10 @@ class ToolAddress:
 
 
 @contextmanager
-def serve_tools(container: str, tool_names: Sequence[str]) -> Generator[ToolAddress]:
-    """Offer only ``tool_names`` for ``container`` until the block ends."""
+def serve_tools(tools: Sequence[Tool]) -> Generator[ToolAddress]:
+    """Offer only ``tools`` until the block ends."""
     password = secrets.token_urlsafe(32)
-    app = _PasswordGate(_build_app(container, tool_names), password)
+    app = _PasswordGate(_build_app(tools), password)
     server = uvicorn.Server(
         uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
     )
@@ -118,11 +122,10 @@ class _PasswordGate:
         await self._app(scope, receive, send)
 
 
-def _build_app(container: str, tool_names: Sequence[str]) -> ASGIApp:
-    tools = ToolBox(container)
+def _build_app(tools: Sequence[Tool]) -> ASGIApp:
     server = MCPServer("sandbox", log_level="WARNING")
-    for name in tool_names:
-        server.tool()(getattr(tools, name))
+    for tool in tools:
+        server.tool()(tool)
     return server.streamable_http_app(
         json_response=True,
         stateless_http=True,

@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
 from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.tool_server import ToolBox
 
 _RECIPE = Path(__file__).parent / "recipes" / "karen.yaml"
 _TIMEOUT_S = 1800
@@ -52,7 +53,7 @@ def inspect(
     """Let Karen inspect the app in ``sandbox``; a malformed answer is AgentFailed."""
     run = AgentRun(
         recipe=_RECIPE,
-        tools=("run",),
+        tools=(ToolBox(sandbox.name).run,),
         inputs={
             "Spec": brief.spec,
             "Design": brief.design,
@@ -65,7 +66,7 @@ def inspect(
         max_turns=max_turns,
         timeout_s=_TIMEOUT_S,
     )
-    answer = run_agent(run, sandbox, key)
+    answer = run_agent(run, key)
     try:
         return _REPORT.validate_python(answer)
     except ValidationError as error:

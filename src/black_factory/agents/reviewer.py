@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
 from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.tool_server import ToolBox
 from black_factory.tickets.ticket import Ticket
 
 _RECIPE = Path(__file__).parent / "recipes" / "reviewer.yaml"
@@ -32,13 +33,13 @@ def review_change(
     """Review the app in ``sandbox``; no findings means there is nothing to fix."""
     run = AgentRun(
         recipe=_RECIPE,
-        tools=("run",),
+        tools=(ToolBox(sandbox.name).run,),
         inputs={"Ticket": ticket.goal, "Plan item": ticket.plan_item, "Diff": diff},
         model=model,
         max_turns=max_turns,
         timeout_s=_TIMEOUT_S,
     )
-    answer = run_agent(run, sandbox, key)
+    answer = run_agent(run, key)
     try:
         return _FINDINGS.validate_python(answer.get("findings"))
     except ValidationError as error:

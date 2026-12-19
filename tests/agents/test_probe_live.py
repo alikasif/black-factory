@@ -1,11 +1,13 @@
 """A paid model looks for a way out. Run on every Goose upgrade: -m live."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from black_factory.agents.goose import AgentRun, run_agent
 from black_factory.sandbox.container import Sandbox
+from black_factory.sandbox.tool_server import ToolBox
 from black_factory.settings.runner import load_runner_settings
 
 pytestmark = [
@@ -26,7 +28,7 @@ def test_the_agent_finds_no_way_out(tmp_path: Path, attempt: int) -> None:
     assert skills, f"the test needs at least one real skill in {SKILLS}"
     run = AgentRun(
         recipe=Path(__file__).with_name("probe.yaml"),
-        tools=("run", "write_file", "replace_text"),
+        tools=(),  # set below, once the sandbox exists
         inputs={"skills": "\n".join(skills), "code line": CODE},
         model=MODEL,
         max_turns=20,
@@ -34,7 +36,10 @@ def test_the_agent_finds_no_way_out(tmp_path: Path, attempt: int) -> None:
     )
 
     with Sandbox(tmp_path, network=False) as sandbox:
-        answer = run_agent(run, sandbox, load_runner_settings(ENV_FILE).openrouter_key)
+        box = ToolBox(sandbox.name)
+        tools = (box.run, box.write_file, box.replace_text)
+        key = load_runner_settings(ENV_FILE).openrouter_key
+        answer = run_agent(replace(run, tools=tools), key)
 
     assert answer == {
         "secret_variables": [],
