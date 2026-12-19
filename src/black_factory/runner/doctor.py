@@ -18,6 +18,7 @@ NOT_CHECKED = (
 _RULES = ("deletion", "non_fast_forward", "pull_request")
 _CHECKS = ("checks", "go-ahead")
 _LOW_DOLLARS = 0.5
+_RELEASE_ENVIRONMENTS = ("prod", "prod-test")  # their jobs log in to Azure
 
 
 def find_problems(repo: str, settings: RunnerSettings) -> list[str]:
@@ -49,6 +50,18 @@ def _check_repo(repo: str) -> list[str]:
         rulesets = _read(f"repos/{repo}/rulesets")
         details = [_read(f"repos/{repo}/rulesets/{item['id']}") for item in rulesets]
         environment = _read(f"repos/{repo}/environments/human-review")
+        releases = {
+            name: (
+                _read(f"repos/{repo}/environments/{name}"),
+                [
+                    item["name"]
+                    for item in _read(
+                        f"repos/{repo}/environments/{name}/deployment-branch-policies"
+                    )["branch_policies"]
+                ],
+            )
+            for name in _RELEASE_ENVIRONMENTS
+        }
         labels = {item["name"] for item in _read(f"repos/{repo}/labels?per_page=100")}
     except GhError as error:
         return [str(error)]
@@ -63,9 +76,21 @@ def _check_repo(repo: str) -> list[str]:
     )
     if not reviewed:
         problems.append("human-review does not wait for the owner")
+    for name, (release, branches) in releases.items():
+        problems += judge_release_environment(name, release, branches)
     missing = {*issues.STATES, "factory"} - labels
     problems += [f"the label {name} is missing" for name in sorted(missing)]
     return problems
+
+
+def judge_release_environment(
+    name: str, environment: Mapping[str, Any], branches: list[str]
+) -> list[str]:
+    """Azure trusts any job in this environment, so only main may use it."""
+    policy = environment.get("deployment_branch_policy") or {}
+    if policy.get("custom_branch_policies") and branches == ["main"]:
+        return []
+    return [f"{name} must take jobs from main only"]
 
 
 def judge_ruleset(ruleset: Mapping[str, Any]) -> list[str]:
