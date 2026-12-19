@@ -1,6 +1,6 @@
-# Releases the apps that a merged PR changed. For now it builds them and adds each
-# new version at Azure, without traffic. GitHub always takes this file, and the
-# code it runs, from main.
+# Releases the apps that a merged PR changed: builds them, adds each new version at
+# Azure without traffic, and lets Karen test it. GitHub always takes this file, and
+# the code it runs, from main.
 name: Deploy
 
 on:
@@ -88,6 +88,8 @@ jobs:
       contents: read
       id-token: write # the deployer's login, without a stored key
       packages: write # GitHub's image store
+    outputs:
+      copies: ${{ steps.stage.outputs.copies }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +111,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
       - name: Add each new version, without traffic
+        id: stage
         env:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -118,3 +121,45 @@ jobs:
         run: |
           uv run --locked --no-dev black-factory deploy stage \
             --pull "$PULL" --merged "$MERGED" --apps "$APPS"
+
+  # Karen tests her copies of each new version from the outside. Her go is needed
+  # before any traffic moves; a no stays a no. Her login can only call the app.
+  karen:
+    needs: [shipment, stage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # two tries of at most 20 minutes, and the setup
+    environment: prod-test
+    permissions:
+      contents: read
+      issues: read # the ticket
+      pull-requests: write # to post her report
+      id-token: write # the tester's login, without a stored key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the documents come from the merge commit
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true # the tester has no rights at Azure
+      - name: Let Karen test each new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KAREN_OPENROUTER_KEY: ${{ secrets.KAREN_OPENROUTER_KEY }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          MODEL: ${{ vars.KAREN_MODEL }}
+          PULL: ${{ github.event.pull_request.number }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
+          # Through the environment: a branch name may contain shell code.
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          COPIES: ${{ needs.stage.outputs.copies }}
+        run: |
+          uv run --locked --no-dev black-factory deploy karen \
+            --repo "$GITHUB_REPOSITORY" --pull "$PULL" --merged "$MERGED" \
+            --branch "$BRANCH" --copies "$COPIES" --model "$MODEL"
