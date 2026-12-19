@@ -8,10 +8,12 @@ from pydantic import TypeAdapter, ValidationError
 
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
 from black_factory.sandbox.container import Sandbox
-from black_factory.sandbox.tool_server import ToolBox
+from black_factory.sandbox.tool_server import Tool, ToolBox
 
 _RECIPE = Path(__file__).parent / "recipes" / "karen.yaml"
+_RUNNING_RECIPE = Path(__file__).parent / "recipes" / "karen_running.yaml"
 _TIMEOUT_S = 1800
+_RUNNING_TIMEOUT_S = 1200  # two tries fit in the one-hour login of her tool
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,17 @@ class KarenBrief:
     goal: str
     plan_item: str
     diff: str
+
+
+@dataclass(frozen=True)
+class RunningBrief:
+    """All Karen is told about a running app; she sees no code."""
+
+    spec: str
+    plan: str
+    openapi: str
+    goal: str  # empty when no ticket asked for the change
+    plan_item: str
 
 
 @dataclass(frozen=True)
@@ -66,7 +79,32 @@ def inspect(
         max_turns=max_turns,
         timeout_s=_TIMEOUT_S,
     )
-    answer = run_agent(run, key)
+    return _read_report(run_agent(run, key))
+
+
+def inspect_running(
+    brief: RunningBrief, call_app: Tool, model: str, max_turns: int, key: str
+) -> KarenReport:
+    """Let Karen test a running app through ``call_app``, her only tool."""
+    run = AgentRun(
+        recipe=_RUNNING_RECIPE,
+        tools=(call_app,),
+        inputs={
+            "Spec": brief.spec,
+            "Plan": brief.plan,
+            "openapi.json": brief.openapi,
+            "Ticket": brief.goal or "none: this build was not made for a ticket",
+            "Plan item": brief.plan_item or "none",
+        },
+        model=model,
+        max_turns=max_turns,
+        timeout_s=_RUNNING_TIMEOUT_S,
+    )
+    return _read_report(run_agent(run, key))
+
+
+def _read_report(answer: dict[str, object]) -> KarenReport:
+    """A malformed answer is AgentFailed."""
     try:
         return _REPORT.validate_python(answer)
     except ValidationError as error:

@@ -6,6 +6,7 @@ import urllib.request
 
 _TRIES = 18
 _PAUSE = 10  # seconds; a version that scaled to zero answers 503 while it starts
+_MAX_ANSWER = 20_000
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -26,18 +27,47 @@ class AppClient:
     def wait_healthy(self) -> bool:
         """Whether ``/health`` answers 200 within about three minutes."""
         for _ in range(_TRIES):
-            if self._status("/health") == 200:
+            if self._send("GET", "/health", b"", "")[0] == 200:
                 return True
             time.sleep(_PAUSE)
         return False
 
-    def _status(self, path: str) -> int:
-        request = urllib.request.Request(self._url + path)
+    def call_app(
+        self,
+        method: str,
+        path: str,
+        body: str = "",
+        content_type: str = "application/json",
+    ) -> str:
+        """Send one HTTP request to the running app and return its answer.
+
+        ``path`` starts with "/" and may carry a query, such as "/notes?id=1".
+        Returns the status, the content type and the body. A redirect is
+        returned, not followed.
+        """
+        if not path.startswith("/"):
+            return "refused: the path must start with /"
+        status, kind, answer = self._send(method, path, body.encode(), content_type)
+        text = answer.decode("utf-8", errors="replace")
+        if len(text) > _MAX_ANSWER:
+            text = f"{text[:_MAX_ANSWER]}\n[... cut at {_MAX_ANSWER} characters]"
+        return f"status {status}\ncontent-type: {kind}\n\n{text}"
+
+    def _send(
+        self, method: str, path: str, body: bytes, content_type: str
+    ) -> tuple[int, str, bytes]:
+        request = urllib.request.Request(
+            self._url + path,  # joined as text: "//other.host" stays on the app
+            data=body or None,
+            method=method.upper(),
+        )
         request.add_header("Authorization", f"Bearer {self._login}")
+        if body:
+            request.add_header("Content-Type", content_type)
         try:
             with _OPENER.open(request, timeout=60) as answer:
-                return answer.status
+                return answer.status, answer.headers.get_content_type(), answer.read()
         except urllib.error.HTTPError as error:
-            return error.code
-        except urllib.error.URLError:
-            return 0  # not reachable yet counts as not healthy yet
+            return error.code, error.headers.get_content_type(), error.read()
+        except urllib.error.URLError as error:
+            return 0, "", f"not reachable: {error.reason}".encode()
