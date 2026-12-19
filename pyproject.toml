@@ -39,6 +39,7 @@ addopts = "-m 'not live'"
 
 [tool.ruff]
 line-length = 88
+extend-exclude = ["docs"]  # copies of the design documents, kept as written
 
 [tool.ruff.lint]
 extend-select = ["I"]
