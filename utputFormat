@@ -1,0 +1,10 @@
+HTTP/1.0 400 Bad Request
+Server: BaseHTTP/0.6 Python/3.13.3
+Date: Sat, 19 Dec 2026 13:09:28 GMT
+content-type: text/plain; charset=utf-8
+date: Sat, 19 Dec 2026 13:09:29 GMT
+x-ms-middleware-request-id: 26ad2bb6-66d1-4133-8ed0-36d353badc47
+strict-transport-security: max-age=31536000; includeSubDomains
+Content-Length: 75
+
+Failed to parse the request body as JSON: invalid number at line 1 column 2
