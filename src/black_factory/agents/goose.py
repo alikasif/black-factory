@@ -20,10 +20,9 @@ from black_factory.sandbox.container import (
     HOST_ACCESS,
     LOCKED_DOWN,
     PREFIX,
-    Sandbox,
     docker,
 )
-from black_factory.sandbox.tool_server import ToolAddress, serve_tools
+from black_factory.sandbox.tool_server import Tool, ToolAddress, serve_tools
 
 OPENROUTER = "https://openrouter.ai"
 _log = logging.getLogger(__name__)
@@ -40,16 +39,16 @@ class AgentRun:
     """One agent's job. ``inputs`` are added to the recipe's prompt by name."""
 
     recipe: Path
-    tools: tuple[str, ...]
+    tools: tuple[Tool, ...]
     inputs: dict[str, str]
     model: str
     max_turns: int
     timeout_s: int
 
 
-def run_agent(run: AgentRun, sandbox: Sandbox, key: str) -> dict[str, object]:
-    """Run the agent on ``sandbox`` and return its answer."""
-    with serve_tools(sandbox.name, run.tools) as tools:
+def run_agent(run: AgentRun, key: str) -> dict[str, object]:
+    """Run the agent with ``run.tools`` as its only tools; returns its answer."""
+    with serve_tools(run.tools) as tools:
         return _read_answer(_run_goose(run, _fill_recipe(run, tools), key))
 
 

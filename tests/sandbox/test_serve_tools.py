@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from black_factory.sandbox.container import GOOSE_IMAGE, HOST_ACCESS, Sandbox
-from black_factory.sandbox.tool_server import ToolAddress, serve_tools
+from black_factory.sandbox.tool_server import ToolAddress, ToolBox, serve_tools
 
 pytestmark = [
     pytest.mark.docker,
@@ -19,7 +19,7 @@ pytestmark = [
 def test_a_container_with_the_password_can_call_a_tool(tmp_path: Path) -> None:
     with (
         Sandbox(tmp_path, network=False) as sandbox,
-        serve_tools(sandbox.name, ["run"]) as tools,
+        serve_tools([ToolBox(sandbox.name).run]) as tools,
     ):
         answer = _call_from_container(tools, tools.password, "run", "echo hi")
 
@@ -30,7 +30,7 @@ def test_a_container_with_the_password_can_call_a_tool(tmp_path: Path) -> None:
 def test_a_wrong_password_is_refused(tmp_path: Path) -> None:
     with (
         Sandbox(tmp_path, network=False) as sandbox,
-        serve_tools(sandbox.name, ["run"]) as tools,
+        serve_tools([ToolBox(sandbox.name).run]) as tools,
     ):
         answer = _call_from_container(tools, "guess", "run", "touch /work/made")
 
@@ -41,7 +41,7 @@ def test_a_wrong_password_is_refused(tmp_path: Path) -> None:
 def test_only_the_named_tools_are_offered(tmp_path: Path) -> None:
     with (
         Sandbox(tmp_path, network=False) as sandbox,
-        serve_tools(sandbox.name, ["write_file"]) as tools,
+        serve_tools([ToolBox(sandbox.name).write_file]) as tools,
     ):
         _call_from_container(tools, tools.password, "run", "touch /work/made")
 
@@ -50,7 +50,7 @@ def test_only_the_named_tools_are_offered(tmp_path: Path) -> None:
 
 def test_the_server_stops_when_the_block_ends(tmp_path: Path) -> None:
     with Sandbox(tmp_path, network=False) as sandbox:
-        with serve_tools(sandbox.name, ["run"]) as tools:
+        with serve_tools([ToolBox(sandbox.name).run]) as tools:
             pass
         answer = _call_from_container(tools, tools.password, "run", "touch /work/made")
 

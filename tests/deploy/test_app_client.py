@@ -50,3 +50,73 @@ def test_not_healthy_if_it_never_answers_200(app: str) -> None:
 
     assert not AppClient(app, "login").wait_healthy()
     assert len(_App.seen) == app_client._TRIES
+
+
+class _Echo(BaseHTTPRequestHandler):
+    """Answers with what it got; ``/moved`` redirects, ``/big`` is huge."""
+
+    def do_GET(self) -> None:
+        if self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "http://example.invalid/")
+            self.end_headers()
+            return
+        body = b"a" * 50_000 if self.path == "/big" else self.path.encode()
+        self._answer(200, "text/plain", body)
+
+    def do_POST(self) -> None:
+        sent = self.rfile.read(int(self.headers["Content-Length"]))
+        kind = self.headers["Content-Type"]
+        self._answer(201, "application/json", f"{kind} {sent.decode()}".encode())
+
+    def _answer(self, status: int, kind: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def echo() -> Iterator[AppClient]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Echo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address[:2]
+    yield AppClient(f"http://{host!s}:{port}", "secret-login")
+    server.shutdown()
+
+
+def test_call_app_returns_status_type_and_body(echo: AppClient) -> None:
+    answer = echo.call_app("POST", "/notes", '{"text":"x"}')
+
+    assert answer == (
+        'status 201\ncontent-type: application/json\n\napplication/json {"text":"x"}'
+    )
+
+
+def test_a_path_that_does_not_start_with_a_slash_is_refused(echo: AppClient) -> None:
+    assert echo.call_app("GET", "http://example.invalid/") == (
+        "refused: the path must start with /"
+    )
+
+
+def test_a_path_cannot_leave_the_app(echo: AppClient) -> None:
+    """The echo answers, so the request reached the app, not example.invalid."""
+    assert echo.call_app("GET", "//example.invalid/x").endswith("example.invalid/x")
+
+
+def test_a_redirect_is_returned_not_followed(echo: AppClient) -> None:
+    assert echo.call_app("GET", "/moved").startswith("status 302\n")
+
+
+def test_a_huge_answer_is_cut(echo: AppClient) -> None:
+    answer = echo.call_app("GET", "/big")
+
+    assert len(answer) < 20_200
+    assert answer.endswith("[... cut at 20000 characters]")
+
+
+def test_the_login_is_never_in_an_answer(echo: AppClient) -> None:
+    assert "secret-login" not in echo.call_app("GET", "/anything")

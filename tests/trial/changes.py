@@ -1,7 +1,8 @@
-"""Eight finished changes for one ticket: four correct, four with a mistake.
+"""Nine finished changes for one ticket: four correct, five with a mistake.
 
-All eight pass the done test, the linter and their own tests, so only a careful
-reader can tell them apart.
+All nine pass the done test, the linter and their own tests, so only a careful
+reader can tell them apart. ``SEEN_FROM_OUTSIDE`` are the mistakes a caller of the
+running app can find; an endpoint that ``openapi.json`` does not list is not one.
 """
 
 import shutil
@@ -187,6 +188,22 @@ fn a_refused_note_uses_up_no_id() {
             (_TESTS, "(422, ", "(400, "),
         ),
     ),
+    Change(
+        "bad: a text of only white space is accepted",
+        correct=False,
+        edits=(
+            (_MAIN, "if new.text.trim().is_empty() {", "if new.text.is_empty() {"),
+            (_TESTS, 'r#"{"text":"  "}"#', 'r#"{"text":""}"#'),
+        ),
+    ),
+)
+
+# Karen on a running app: the plain good change and every mistake a caller sees.
+SEEN_FROM_OUTSIDE = tuple(
+    change
+    for change in CHANGES
+    if change.name == "good: plain"
+    or (not change.correct and "nobody asked for" not in change.name)
 )
 
 

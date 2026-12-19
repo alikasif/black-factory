@@ -9,8 +9,10 @@ from black_factory.agents.karen import (
     KarenBrief,
     KarenItem,
     KarenReport,
+    RunningBrief,
     decide,
     inspect,
+    inspect_running,
 )
 from black_factory.sandbox.container import Sandbox
 from tests.fake_model import FakeModel, Reply, call
@@ -89,3 +91,38 @@ def test_a_malformed_answer_is_a_failure(
 ) -> None:
     with pytest.raises(AgentFailed):
         _ask(FakeModel(_answer(**changes)), tmp_path, monkeypatch)
+
+
+RUNNING = RunningBrief(
+    spec="the spec",
+    plan="the plan",
+    openapi="the openapi",
+    goal="the goal",
+    plan_item="the plan item",
+)
+
+
+@pytest.mark.docker
+@pytest.mark.usefixtures("goose_image")
+def test_karen_on_a_running_app_gets_the_documents_and_only_call_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[str, str]] = []
+
+    def call_app(method: str, path: str, body: str = "") -> str:
+        """Send one HTTP request to the running app."""
+        sent.append((method, path))
+        return "status 200\ncontent-type: application/json\n\n[]"
+
+    model = FakeModel(call("sandbox__call_app", method="GET", path="/notes"), _answer())
+    monkeypatch.setattr(goose, "OPENROUTER", model.url)
+
+    with model:
+        report = inspect_running(RUNNING, call_app, "fake/model", 3, key="k")
+
+    assert report == KarenReport(items=(PROVEN,), unrequested=("x",))
+    assert sent == [("GET", "/notes")]
+    assert model.offered_tools() == {"sandbox__call_app", "final_output", "load_skill"}
+    prompt = str(model.requests[0]["messages"])
+    for text in vars(RUNNING).values():
+        assert text in prompt
