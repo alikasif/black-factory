@@ -17,6 +17,7 @@ from black_factory.runner.follow import follow_until_closed
 from black_factory.sandbox.cargo import (
     DoneTest,
     fetch_crates,
+    is_formatted,
     run_checks,
     run_done_test,
 )
@@ -111,10 +112,16 @@ class _Job:
     settings: RunnerSettings
 
     def check_done_test(self) -> None:
-        """Add the done test; raises TicketProblem unless it compiles and fails."""
+        """Add the done test; raises TicketProblem unless it is formatted,
+        compiles and fails."""
         load_app_settings(self._app)
         self._restore_done_test(self._app)
         with self._copy() as work, Sandbox(work, network=True) as sandbox:
+            if not is_formatted(sandbox, self.ticket.number):
+                raise TicketProblem(
+                    "the done test is not formatted as `cargo fmt` would format it; "
+                    "paste it as `cargo fmt` writes it, without extra indentation"
+                )
             result = run_done_test(sandbox, self.ticket.number)
         if result == DoneTest.PASSES:
             raise TicketProblem("the done test already passes")
