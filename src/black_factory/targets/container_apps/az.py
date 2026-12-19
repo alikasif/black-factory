@@ -10,8 +10,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from black_factory.targets.target import HostError
 
-class AzError(Exception):
+
+class AzError(HostError):
     """Azure refused a request, or ``az`` is missing."""
 
 

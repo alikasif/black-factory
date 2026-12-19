@@ -10,8 +10,8 @@ from pathlib import Path
 from black_factory.agents.karen import decide
 from black_factory.deploy.app_client import AppClient
 from black_factory.deploy.karen_check import judge_running
-from black_factory.deploy.release import stage
-from black_factory.deploy.shipment import check_go, find_apps
+from black_factory.deploy.release import ReleaseFailed, stage, switch
+from black_factory.deploy.shipment import check_go, find_apps, is_older
 from black_factory.gate.karen_job import format_report
 from black_factory.gate.rules_job import read_ticket
 from black_factory.github.issues import read_issue
@@ -26,7 +26,7 @@ from black_factory.targets.target import Release, Target
 def add_commands(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
-    """Add ``deploy shipment``, ``deploy stage`` and ``deploy karen``."""
+    """Add the ``deploy`` commands, one per job of the workflow."""
     deploy = commands.add_parser("deploy", help="used by the workflow deploy.yml")
     jobs = deploy.add_subparsers(required=True)
 
@@ -51,6 +51,17 @@ def add_commands(
     karen.add_argument("--copies", required=True, help="as deploy stage wrote them")
     karen.add_argument("--model", required=True)
     karen.set_defaults(run=_karen)
+
+    switching = jobs.add_parser("switch", help="after Karen's go: all traffic to it")
+    switching.add_argument("--pull", type=int, required=True, help="the merged PR")
+    switching.add_argument("--merged", required=True, help="the PR's merge commit")
+    switching.add_argument("--apps", required=True, help="as deploy shipment listed")
+    switching.set_defaults(run=_switch)
+
+    tidy = jobs.add_parser("tidy", help="switch Karen's copies off")
+    tidy.add_argument("--pull", type=int, required=True, help="the merged PR")
+    tidy.add_argument("--apps", required=True, help="as deploy shipment listed")
+    tidy.set_defaults(run=_tidy)
 
 
 def _shipment(args: argparse.Namespace) -> None:
@@ -94,6 +105,26 @@ def _karen(args: argparse.Namespace) -> None:
         comment(args.repo, args.pull, text)
         if report is None or not decide(report):
             sys.exit(f"Karen says no to {app}")
+
+
+def _switch(args: argparse.Namespace) -> None:
+    for app in args.apps.split():
+        target = _target(app)
+        new = target.find_version(app, f"pr-{args.pull}")
+        if new is None:
+            raise ReleaseFailed(f"{app}: version pr-{args.pull} is missing")
+        release = Release(app, args.pull, args.merged)
+        switch(target, release, new, partial(is_older, Path.cwd()))
+        print(f"{app}: all traffic is on {new.name}")
+
+
+def _tidy(args: argparse.Namespace) -> None:
+    for app in args.apps.split():
+        target = _target(app)
+        for n in (1, 2):
+            copy = target.find_version(app, f"pr-{args.pull}-try{n}")
+            if copy is not None:  # a failed run may not have made it
+                target.switch_off(app, copy)
 
 
 def _target(app: str) -> Target:

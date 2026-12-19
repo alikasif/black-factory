@@ -6,16 +6,41 @@ from pathlib import Path
 import pytest
 
 from black_factory.deploy import release
-from black_factory.deploy.release import ReleaseFailed, stage
-from black_factory.targets.target import Release, Version
+from black_factory.deploy.release import ReleaseFailed, stage, switch
+from black_factory.targets.target import HostError, Release, Version
 
 RELEASE = Release(app="web", pull=7, commit="abc")
 IMAGE = "image@sha256:1"
 
 
+OLD = Version("web-prod--pr-6", "https://pr-6", "old")
+NEW = Version("web-prod--pr-7", "https://pr-7", "abc")
+
+
 @dataclass
 class FakeHost:
     added: list[str] = field(default_factory=list)
+    live: Version = OLD
+    moves: list[str] = field(default_factory=list)
+    broken_switch_back: bool = False
+
+    def address(self, app: str) -> str:
+        return f"https://{app}-live"
+
+    def live_version(self, app: str) -> Version:
+        return self.live
+
+    def find_version(self, app: str, name: str) -> Version | None:
+        return None
+
+    def switch_off(self, app: str, version: Version) -> None:
+        pass
+
+    def send_traffic(self, app: str, version: Version) -> None:
+        if self.broken_switch_back and version == OLD:
+            raise HostError("Azure refused")
+        self.moves.append(version.name)
+        self.live = version
 
     def login(self, app: str) -> str:
         return f"login-for-{app}"
@@ -70,3 +95,53 @@ def test_a_version_that_never_answers_stops_the_release(health: Health) -> None:
         stage(host, RELEASE, IMAGE)
 
     assert host.added == [f"pr-7 {IMAGE}"]
+
+
+def _never_older(new: str, live: str) -> bool:
+    return False
+
+
+def test_her_go_moves_all_traffic_to_the_new_version(health: Health) -> None:
+    host = FakeHost()
+
+    switch(host, RELEASE, NEW, _never_older)
+
+    assert host.moves == ["web-prod--pr-7"]
+    assert health.checked == [("https://web-live", "login-for-web")]
+
+
+def test_nothing_moves_when_prod_already_runs_something_newer(health: Health) -> None:
+    host = FakeHost()
+
+    with pytest.raises(ReleaseFailed, match="already runs something newer"):
+        switch(host, RELEASE, NEW, lambda new, live: (new, live) == ("abc", "old"))
+
+    assert host.moves == []
+
+
+def test_the_sample_app_counts_as_older_than_anything(health: Health) -> None:
+    host = FakeHost(live=Version("web-prod--first", "https://first", None))
+
+    switch(host, RELEASE, NEW, lambda new, live: True)
+
+    assert host.moves == ["web-prod--pr-7"]
+
+
+def test_a_failed_check_after_the_switch_brings_the_old_version_back(
+    health: Health,
+) -> None:
+    health.healthy = False
+    host = FakeHost()
+
+    with pytest.raises(ReleaseFailed, match="the previous version is back"):
+        switch(host, RELEASE, NEW, _never_older)
+
+    assert host.moves == ["web-prod--pr-7", "web-prod--pr-6"]
+
+
+def test_a_failed_switch_back_says_so(health: Health) -> None:
+    health.healthy = False
+    host = FakeHost(broken_switch_back=True)
+
+    with pytest.raises(ReleaseFailed, match="could not switch back"):
+        switch(host, RELEASE, NEW, _never_older)

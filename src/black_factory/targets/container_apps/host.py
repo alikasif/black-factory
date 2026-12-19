@@ -12,10 +12,11 @@ from black_factory.targets.container_apps.account import (
     audience,
     copy_name,
 )
-from black_factory.targets.container_apps.az import AzError, az
+from black_factory.targets.container_apps.az import AzError, az, az_json
 from black_factory.targets.target import Release, Version
 
 _IMAGES = "ghcr.io/alikasif/black-factory"  # public: Azure fetches without a key
+_COMMIT = "RELEASE_COMMIT"  # a version's setting that names the build's commit
 
 
 @dataclass(frozen=True)
@@ -48,30 +49,73 @@ class ContainerApps:
 
     def add_version(self, release: Release, image: str, name: str) -> Version:
         """Add ``image`` as a version without traffic; traffic is pinned by name."""
-        version = f"{copy_name(release.app)}--{name}"
-        if not self._exists(release.app, version):  # a re-run keeps what it made
-            az(
-                *("containerapp", "update", "--name", copy_name(release.app)),
-                *self._where(),
-                *("--image", image, "--revision-suffix", name),
-                *("--set-env-vars", f"PORT={PORT}", f"RELEASE_COMMIT={release.commit}"),
-            )
-        host = self._show(release.app, version, "properties.fqdn")
-        return Version(version, f"https://{host}", release.commit)
+        found = self.find_version(release.app, name)
+        if found is not None:  # a re-run keeps what it made
+            return found
+        az(
+            *("containerapp", "update", "--name", copy_name(release.app)),
+            *self._where(),
+            *("--image", image, "--revision-suffix", name),
+            *("--set-env-vars", f"PORT={PORT}", f"{_COMMIT}={release.commit}"),
+        )
+        added = self.find_version(release.app, name)
+        if added is None:
+            raise AzError(f"{release.app}: version {name} was added but is missing")
+        return added
 
-    def _exists(self, app: str, version: str) -> bool:
+    def find_version(self, app: str, name: str) -> Version | None:
+        """Version ``name`` (``pr-7``) or its full name (``web-prod--pr-7``)."""
+        full = (
+            name
+            if name.startswith(f"{copy_name(app)}--")
+            else (f"{copy_name(app)}--{name}")
+        )
         try:
-            self._show(app, version, "name")
+            shown = az_json(
+                *("containerapp", "revision", "show", "--name", copy_name(app)),
+                *("--revision", full, *self._where()),
+            )
         except AzError:
-            return False
-        return True
+            return None
+        settings = shown["properties"]["template"]["containers"][0].get("env", [])
+        commit = next((s["value"] for s in settings if s["name"] == _COMMIT), None)
+        return Version(full, f"https://{shown['properties']['fqdn']}", commit)
 
-    def _show(self, app: str, version: str, field: str) -> str:
-        return az(
-            *("containerapp", "revision", "show", "--name", copy_name(app)),
-            *("--revision", version, *self._where()),
-            *("--query", field, "--output", "tsv"),
-        ).strip()
+    def live_version(self, app: str) -> Version:
+        """The version that has all traffic; setup pins traffic by name."""
+        ingress = az_json(
+            "containerapp", "ingress", "show", "--name", copy_name(app), *self._where()
+        )
+        name = next(
+            rule["revisionName"] for rule in ingress["traffic"] if rule["weight"]
+        )
+        live = self.find_version(app, name)
+        if live is None:
+            raise AzError(f"{app}: the live version {name} is missing")
+        return live
+
+    def address(self, app: str) -> str:
+        """The app's own address."""
+        host = az(
+            *("containerapp", "show", "--name", copy_name(app), *self._where()),
+            *("--query", "properties.configuration.ingress.fqdn", "--output", "tsv"),
+        )
+        return f"https://{host.strip()}"
+
+    def send_traffic(self, app: str, version: Version) -> None:
+        """All traffic to ``version``, by its name."""
+        az(
+            *("containerapp", "ingress", "traffic", "set", "--name", copy_name(app)),
+            *self._where(),
+            *("--revision-weight", f"{version.name}=100"),
+        )
+
+    def switch_off(self, app: str, version: Version) -> None:
+        """Deactivate ``version``; it can be switched on again later."""
+        az(
+            *("containerapp", "revision", "deactivate", "--name", copy_name(app)),
+            *("--revision", version.name, *self._where()),
+        )
 
     def _where(self) -> tuple[str, ...]:
         return ("--resource-group", GROUP, "--subscription", self.subscription)

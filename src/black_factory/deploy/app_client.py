@@ -4,9 +4,11 @@ import time
 import urllib.error
 import urllib.request
 
-_TRIES = 18
-_PAUSE = 10  # seconds; a version that scaled to zero answers 503 while it starts
+_HEALTHY_WITHIN_S = 240  # a version that scaled to zero needs a while to start
+_HEALTH_WAIT_S = 20  # for one answer to /health
+_PAUSE = 10  # seconds between two asks
 _MAX_ANSWER = 20_000
+_WAIT_S = 60  # for one answer to Karen
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -25,12 +27,14 @@ class AppClient:
         self._login = login
 
     def wait_healthy(self) -> bool:
-        """Whether ``/health`` answers 200 within about three minutes."""
-        for _ in range(_TRIES):
-            if self._send("GET", "/health", b"", "")[0] == 200:
+        """Whether ``/health`` answers 200 within four minutes."""
+        deadline = time.monotonic() + _HEALTHY_WITHIN_S
+        while True:
+            if self._send("GET", "/health", b"", "", _HEALTH_WAIT_S)[0] == 200:
                 return True
+            if time.monotonic() >= deadline:
+                return False
             time.sleep(_PAUSE)
-        return False
 
     def call_app(
         self,
@@ -47,14 +51,16 @@ class AppClient:
         """
         if not path.startswith("/"):
             return "refused: the path must start with /"
-        status, kind, answer = self._send(method, path, body.encode(), content_type)
+        status, kind, answer = self._send(
+            method, path, body.encode(), content_type, _WAIT_S
+        )
         text = answer.decode("utf-8", errors="replace")
         if len(text) > _MAX_ANSWER:
             text = f"{text[:_MAX_ANSWER]}\n[... cut at {_MAX_ANSWER} characters]"
         return f"status {status}\ncontent-type: {kind}\n\n{text}"
 
     def _send(
-        self, method: str, path: str, body: bytes, content_type: str
+        self, method: str, path: str, body: bytes, content_type: str, wait_s: float
     ) -> tuple[int, str, bytes]:
         request = urllib.request.Request(
             self._url + path,  # joined as text: "//other.host" stays on the app
@@ -65,9 +71,11 @@ class AppClient:
         if body:
             request.add_header("Content-Type", content_type)
         try:
-            with _OPENER.open(request, timeout=60) as answer:
+            with _OPENER.open(request, timeout=wait_s) as answer:
                 return answer.status, answer.headers.get_content_type(), answer.read()
         except urllib.error.HTTPError as error:
             return error.code, error.headers.get_content_type(), error.read()
         except urllib.error.URLError as error:
             return 0, "", f"not reachable: {error.reason}".encode()
+        except (TimeoutError, ConnectionError) as error:  # once connected
+            return 0, "", f"no answer: {error}".encode()
