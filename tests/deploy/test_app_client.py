@@ -1,6 +1,7 @@
 """Requests to a private app's version, against a fake app on this PC."""
 
 import threading
+import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
@@ -30,6 +31,7 @@ class _App(BaseHTTPRequestHandler):
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     monkeypatch.setattr(app_client, "_PAUSE", 0)
+    monkeypatch.setattr(app_client, "_HEALTHY_WITHIN_S", 1)
     _App.seen = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _App)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -49,7 +51,7 @@ def test_not_healthy_if_it_never_answers_200(app: str) -> None:
     _App.starting = 1000
 
     assert not AppClient(app, "login").wait_healthy()
-    assert len(_App.seen) == app_client._TRIES
+    assert len(_App.seen) > 1  # it kept asking until the deadline
 
 
 class _Echo(BaseHTTPRequestHandler):
@@ -120,3 +122,30 @@ def test_a_huge_answer_is_cut(echo: AppClient) -> None:
 
 def test_the_login_is_never_in_an_answer(echo: AppClient) -> None:
     assert "secret-login" not in echo.call_app("GET", "/anything")
+
+
+class _Silent(BaseHTTPRequestHandler):
+    """Takes the request and never answers in time, like a version still starting."""
+
+    def do_GET(self) -> None:
+        time.sleep(1)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+def test_a_version_that_never_answers_is_not_healthy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(app_client, "_PAUSE", 0)
+    monkeypatch.setattr(app_client, "_HEALTHY_WITHIN_S", 0.5)
+    monkeypatch.setattr(app_client, "_HEALTH_WAIT_S", 0.2)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Silent)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host, port = server.server_address[:2]
+    started = time.monotonic()
+    try:
+        assert not AppClient(f"http://{host!s}:{port}", "login").wait_healthy()
+        assert time.monotonic() - started < 2  # the deadline holds, however slow
+    finally:
+        server.shutdown()

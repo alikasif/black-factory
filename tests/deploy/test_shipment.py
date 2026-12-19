@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from black_factory.deploy import shipment
-from black_factory.deploy.shipment import NotAllowed, check_go, find_apps
+from black_factory.deploy.shipment import NotAllowed, check_go, find_apps, is_older
 
 ACTIONS = 15368
 DEPLOYED = 'max_turns = 5\nrisky_paths = []\n[deploy]\ntarget = "container-apps"\n'
@@ -201,3 +201,14 @@ def _git(repo: Path, *args: str) -> str:
         ["git", *args], cwd=repo, check=True, capture_output=True, encoding="utf-8"
     )
     return done.stdout
+
+
+def test_a_commit_is_older_only_if_it_came_before_on_main(repo: Path) -> None:
+    first = _git(repo, "rev-parse", "HEAD").strip()
+    _write(repo, "apps/web/src/main.rs", "new")
+    _commit(repo)
+    second = _git(repo, "rev-parse", "HEAD").strip()
+
+    assert is_older(repo, first, second)
+    assert not is_older(repo, second, first)
+    assert not is_older(repo, first, first)

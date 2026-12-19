@@ -5,6 +5,10 @@ from pathlib import Path
 from typing import Protocol
 
 
+class HostError(Exception):
+    """The host refused a request or could not be reached."""
+
+
 @dataclass(frozen=True)
 class Release:
     """One app from one merged PR."""
@@ -36,4 +40,24 @@ class Target(Protocol):
 
     def add_version(self, release: Release, image: str, name: str) -> Version:
         """Add ``image`` as version ``name`` without traffic; reuses one that exists."""
+        ...
+
+    def find_version(self, app: str, name: str) -> Version | None:
+        """Version ``name`` of ``app``; None if there is none."""
+        ...
+
+    def live_version(self, app: str) -> Version:
+        """The version that has all of ``app``'s traffic."""
+        ...
+
+    def address(self, app: str) -> str:
+        """``app``'s own address, which leads to the live version."""
+        ...
+
+    def send_traffic(self, app: str, version: Version) -> None:
+        """Give all of ``app``'s traffic to ``version``."""
+        ...
+
+    def switch_off(self, app: str, version: Version) -> None:
+        """Switch ``version`` off; it keeps nothing running and costs nothing."""
         ...

@@ -53,6 +53,16 @@ def find_apps(main: Path, merged: str) -> list[str]:
     return [app for app in sorted(changed) if _is_deployed(main / "apps" / app)]
 
 
+def is_older(main: Path, commit: str, other: str) -> bool:
+    """Whether ``commit`` came before ``other`` on main."""
+    if commit == other:
+        return False
+    done = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", commit, other], cwd=main, check=False
+    )
+    return done.returncode == 0
+
+
 def _is_deployed(app: Path) -> bool:
     """A removed app has no folder any more."""
     return app.is_dir() and load_app_settings(app).deploy is not None

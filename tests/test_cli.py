@@ -2,6 +2,7 @@
 the workflows run main's code: a mistake here would block every later PR."""
 
 import subprocess
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
@@ -362,3 +363,59 @@ def test_deploy_karen_needs_no_ticket_for_the_owners_own_pr(
     _run(monkeypatch, *owners)
 
     assert tickets == [None]
+
+
+NEW_VERSION = Version("web-prod--pr-7", "https://new", "abc")
+
+
+@dataclass
+class _Versions:
+    """A host that knows some versions by name, and what was switched off."""
+
+    known: dict[str, Version]
+    off: list[str] = field(default_factory=list)
+
+    def find_version(self, app: str, name: str) -> Version | None:
+        return self.known.get(name)
+
+    def switch_off(self, app: str, version: Version) -> None:
+        self.off.append(version.name)
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_deploy_switch_moves_traffic_to_the_version_karen_tested(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    switched: list[tuple[object, ...]] = []
+    host = _Versions({"pr-7": NEW_VERSION})
+    monkeypatch.setattr(deploy, "find_target", lambda name: host)
+    monkeypatch.setattr(deploy, "switch", lambda *args: switched.append(args))
+
+    _run(monkeypatch, "deploy", "switch", "--pull=7", "--merged=abc", "--apps=web")
+
+    ((target, release, new, _),) = switched
+    assert (target, release, new) == (host, Release("web", 7, "abc"), NEW_VERSION)
+    assert capsys.readouterr().out == "web: all traffic is on web-prod--pr-7\n"
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_deploy_switch_without_the_new_version_moves_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(deploy, "find_target", lambda name: _Versions({}))
+    monkeypatch.setattr(deploy, "switch", _must_not_run)
+
+    with pytest.raises(SystemExit, match="web: version pr-7 is missing"):
+        _run(monkeypatch, "deploy", "switch", "--pull=7", "--merged=abc", "--apps=web")
+
+
+@pytest.mark.usefixtures("app_folder")
+def test_deploy_tidy_switches_off_karens_copies_that_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = _Versions({"pr-7-try1": replace(NEW_VERSION, name="web-prod--pr-7-try1")})
+    monkeypatch.setattr(deploy, "find_target", lambda name: host)
+
+    _run(monkeypatch, "deploy", "tidy", "--pull=7", "--apps=web")
+
+    assert host.off == ["web-prod--pr-7-try1"]

@@ -1,6 +1,6 @@
 # Releases the apps that a merged PR changed: builds them, adds each new version at
-# Azure without traffic, and lets Karen test it. GitHub always takes this file, and
-# the code it runs, from main.
+# Azure without traffic, lets Karen test it, and on her go moves all traffic to it.
+# GitHub always takes this file, and the code it runs, from main.
 name: Deploy
 
 on:
@@ -8,6 +8,12 @@ on:
     types: [closed]
 
 permissions: {}
+
+# One release at a time, so two merges cannot switch traffic in the wrong order. A
+# run waiting here is replaced by a newer one, whose build contains its change.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 
 jobs:
   # Runs for every closed PR, because a run with nothing in it would count as a no
@@ -163,3 +169,68 @@ jobs:
           uv run --locked --no-dev black-factory deploy karen \
             --repo "$GITHUB_REPOSITORY" --pull "$PULL" --merged "$MERGED" \
             --branch "$BRANCH" --copies "$COPIES" --model "$MODEL"
+
+  # Only after Karen's go: all traffic to the version she tested, and back to the
+  # previous one if it fails right after the switch.
+  switch:
+    needs: [shipment, karen]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write # the deployer's login, without a stored key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to tell whether prod already runs something newer
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Move all traffic to each new version
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          PULL: ${{ github.event.pull_request.number }}
+          MERGED: ${{ github.event.pull_request.merge_commit_sha }}
+          APPS: ${{ needs.shipment.outputs.apps }}
+        run: |
+          uv run --locked --no-dev black-factory deploy switch \
+            --pull "$PULL" --merged "$MERGED" --apps "$APPS"
+
+  # Karen's copies are not needed after her answer, whatever it was.
+  tidy:
+    needs: [shipment, stage, karen, switch]
+    if: always() && needs.stage.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write # the deployer's login, without a stored key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Switch Karen's copies off
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          PULL: ${{ github.event.pull_request.number }}
+          APPS: ${{ needs.shipment.outputs.apps }}
+        run: |
+          uv run --locked --no-dev black-factory deploy tidy --pull "$PULL" --apps "$APPS"

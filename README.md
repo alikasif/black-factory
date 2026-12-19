@@ -40,9 +40,24 @@ Needs the Azure command line `az`, signed in with `az login`, and your own `gh` 
 - `uv run black-factory open <app>` serves the private app at `http://localhost:8080`,
   adding your login to each request.
 
-After a merge that changes a deployed app, the workflow `Deploy` pushes its image to
-`ghcr.io/alikasif/black-factory/<app>` and adds it as a new version without traffic,
-named after the PR (`<app>-prod--pr-<number>`), plus two copies for Karen's tests.
+After a merge that changes a deployed app, the workflow `Deploy`:
+
+1. pushes its image to `ghcr.io/alikasif/black-factory/<app>`;
+2. adds it as a new version without traffic, named after the PR
+   (`<app>-prod--pr-<number>`), plus two copies for Karen's tests;
+3. lets Karen test her copy; her report is posted on the PR;
+4. on her go, moves all traffic to the new version. If `/health` fails right after,
+   the previous version gets the traffic back. Her copies are switched off.
+
+A no from Karen, or any failed step, leaves `prod` as it was. Releases run one at a
+time.
+
+**Going back by hand:** list the versions, then give one of them all traffic.
+
+```
+az containerapp revision list --name <app>-prod --resource-group black-factory --output table
+az containerapp ingress traffic set --name <app>-prod --resource-group black-factory --revision-weight <version>=100
+```
 
 **Once per app:** GitHub makes a new image package private, and Azure cannot fetch a
 private image. After the first release fails for that reason, open the package on

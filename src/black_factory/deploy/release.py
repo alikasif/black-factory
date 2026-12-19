@@ -1,9 +1,10 @@
 """The order of a release: add, check, and later switch and switch back."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from black_factory.deploy.app_client import AppClient
-from black_factory.targets.target import Release, Target, Version
+from black_factory.targets.target import HostError, Release, Target, Version
 
 
 class ReleaseFailed(Exception):
@@ -33,3 +34,32 @@ def stage(target: Target, release: Release, image: str) -> Staged:
         )
     copies = tuple(target.add_version(release, image, f"{name}-try{n}") for n in (1, 2))
     return Staged(new, (copies[0], copies[1]))
+
+
+def switch(
+    target: Target,
+    release: Release,
+    new: Version,
+    is_older: Callable[[str, str], bool],
+) -> None:
+    """After Karen's go: all traffic to ``new``, and back if it fails right after.
+
+    ``is_older(a, b)``: whether commit ``a`` came before commit ``b`` on main.
+    """
+    app = release.app
+    before = target.live_version(app)
+    if before.commit is not None and is_older(release.commit, before.commit):
+        raise ReleaseFailed(f"{app}: prod already runs something newer; nothing moved")
+    target.send_traffic(app, new)
+    if AppClient(target.address(app), target.login(app)).wait_healthy():
+        return
+    try:
+        target.send_traffic(app, before)
+    except HostError as error:
+        raise ReleaseFailed(
+            f"{app}: the new version failed after the switch, and it could not "
+            f"switch back to {before.name}: {error}"
+        ) from error
+    raise ReleaseFailed(
+        f"{app}: the new version failed after the switch; the previous version is back"
+    )
