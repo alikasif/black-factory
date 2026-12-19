@@ -208,6 +208,7 @@ def test_the_branch_follows_main_while_it_waits(
     [
         ('"/notes"), (200, "[]"', '"/health"), (200, "ok"', "already passes"),
         ("server.get", "server.no_such_thing", "does not compile"),
+        ("#[test]", "  #[test]", "cargo fmt"),
         ("notes-api", "ghost", "ghost"),
         ("### Plan item", "### Other", "Plan item"),
     ],

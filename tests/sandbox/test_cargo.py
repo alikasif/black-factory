@@ -9,6 +9,7 @@ from black_factory.repo.workspace import copy_app_out
 from black_factory.sandbox.cargo import (
     DoneTest,
     fetch_crates,
+    is_formatted,
     run_checks,
     run_done_test,
 )
@@ -36,6 +37,9 @@ fn notes_are_listed() {
     assert_eq!(server.get("/notes"), (200, "[]".to_string()));
 }
 """
+
+# What a pasted test often looks like: the whole of it indented.
+BADLY_FORMATTED = FAILS.replace("#[test]", "  #[test]")
 
 DOES_NOT_COMPILE = """#[test]
 fn broken() {
@@ -141,3 +145,24 @@ def test_a_build_of_abandoned_code_is_not_reused(tmp_path: Path) -> None:
     (again / "tests" / "done_7.rs").write_text(FAILS, newline="\n")
     with Sandbox(again, network=True) as sandbox:
         assert run_done_test(sandbox, 7) == DoneTest.FAILS
+
+
+@pytest.mark.parametrize(
+    ("source", "formatted"), [(FAILS, True), (BADLY_FORMATTED, False)]
+)
+def test_a_badly_formatted_done_test_is_found(
+    tmp_path: Path, source: str, formatted: bool
+) -> None:
+    with Sandbox(app_with_done_test(tmp_path, source), network=False) as sandbox:
+        assert is_formatted(sandbox, 7) == formatted
+
+
+def test_the_format_check_reads_cargo_toml_with_windows_line_ends(
+    tmp_path: Path,
+) -> None:
+    work = app_with_done_test(tmp_path, FAILS)
+    cargo = work / "Cargo.toml"
+    cargo.write_bytes(cargo.read_bytes().replace(b"\n", b"\r\n"))
+
+    with Sandbox(work, network=False) as sandbox:
+        assert is_formatted(sandbox, 7)

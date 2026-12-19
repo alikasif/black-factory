@@ -234,3 +234,31 @@ jobs:
           APPS: ${{ needs.shipment.outputs.apps }}
         run: |
           uv run --locked --no-dev black-factory deploy tidy --pull "$PULL" --apps "$APPS"
+
+  # Tells the owner when any step failed, Karen's no included: one issue labelled
+  # ready-for-human per PR. A cancelled run is not a failure.
+  report:
+    needs: [shipment, build, stage, karen, switch, tidy]
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Open an issue for the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          uv run --locked --no-dev black-factory deploy report \
+            --repo "$GITHUB_REPOSITORY" --pull "$PULL" --run-url "$RUN_URL" \
+            --results "$RESULTS"

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from black_factory.agents.karen import decide
 from black_factory.deploy.app_client import AppClient
+from black_factory.deploy.failure import open_issue
 from black_factory.deploy.karen_check import judge_running
 from black_factory.deploy.release import ReleaseFailed, stage, switch
 from black_factory.deploy.shipment import check_go, find_apps, is_older
@@ -62,6 +63,13 @@ def add_commands(
     tidy.add_argument("--pull", type=int, required=True, help="the merged PR")
     tidy.add_argument("--apps", required=True, help="as deploy shipment listed")
     tidy.set_defaults(run=_tidy)
+
+    report = jobs.add_parser("report", help="tell the owner which steps failed")
+    report.add_argument("--repo", required=True, help="owner/name")
+    report.add_argument("--pull", type=int, required=True, help="the merged PR")
+    report.add_argument("--run-url", required=True)
+    report.add_argument("--results", required=True, help="the workflow's needs")
+    report.set_defaults(run=_report)
 
 
 def _shipment(args: argparse.Namespace) -> None:
@@ -125,6 +133,13 @@ def _tidy(args: argparse.Namespace) -> None:
             copy = target.find_version(app, f"pr-{args.pull}-try{n}")
             if copy is not None:  # a failed run may not have made it
                 target.switch_off(app, copy)
+
+
+def _report(args: argparse.Namespace) -> None:
+    jobs = json.loads(args.results)
+    failed = [name for name, job in jobs.items() if job["result"] == "failure"]
+    if failed:
+        open_issue(args.repo, args.pull, failed, args.run_url)
 
 
 def _target(app: str) -> Target:
