@@ -48,7 +48,7 @@ def test_healthy_once_health_answers_200(app: str) -> None:
 
 
 def test_not_healthy_if_it_never_answers_200(app: str) -> None:
-    _App.starting = 1000
+    _App.starting = 10**9  # never, however fast the machine asks
 
     assert not AppClient(app, "login").wait_healthy()
     assert len(_App.seen) > 1  # it kept asking until the deadline
