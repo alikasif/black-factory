@@ -11,7 +11,7 @@ from black_factory.gate.go_ahead import allowed
 from black_factory.gate.karen_job import format_report, judge_change
 from black_factory.gate.rules_job import check_rules, read_ticket
 from black_factory.github.issues import read_issue
-from black_factory.github.pulls import comment
+from black_factory.github.pulls import comment, read_karen_report
 from black_factory.rules.change import read_change
 from black_factory.sandbox.container import build_images
 
@@ -62,6 +62,9 @@ def _rules(args: argparse.Namespace) -> None:
 
 
 def _karen(args: argparse.Namespace) -> None:
+    # A no stands: a re-run must not fish for a yes. To go on, change the code.
+    if read_karen_report(args.repo, args.pr, args.head) is not None:
+        sys.exit(f"Karen already said no to {args.head}; her report is on the PR")
     main_folder = Path.cwd()
     owner = args.repo.split("/")[0]
     ticket = read_ticket(args.branch, owner, partial(read_issue, args.repo))

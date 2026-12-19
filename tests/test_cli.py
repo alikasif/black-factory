@@ -79,6 +79,7 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
 ) -> None:
     posted: list[tuple[str, int, str]] = []
     report = KarenReport((KarenItem("spec", "answers 200", status, "ran it"),), ())
+    monkeypatch.setattr(gate, "read_karen_report", lambda *_: None)
     monkeypatch.setattr(gate, "read_ticket", lambda *_: "the ticket")
     monkeypatch.setattr(gate, "build_images", lambda _: None)
     monkeypatch.setattr(gate, "judge_change", lambda *_: report)
@@ -95,6 +96,17 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
     ((repo, number, text),) = posted
     assert (repo, number) == ("o/r", 8)
     assert "Commit abc." in text
+
+
+def test_karen_never_answers_twice_about_one_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gate, "read_karen_report", lambda *_: "her earlier findings")
+    monkeypatch.setattr(gate, "judge_change", _must_not_run)
+    pull = ["--repo=o/r", "--branch=ticket/7", "--head=abc", "--pr=8", "--model=m"]
+
+    with pytest.raises(SystemExit, match="Karen already said no to abc"):
+        _run(monkeypatch, "gate", "karen", *pull)
 
 
 def test_shipment_tells_the_workflow_which_apps_to_build(
@@ -240,7 +252,9 @@ def _must_not_run() -> None:
 
 @pytest.mark.usefixtures("app_folder")
 def test_deploy_stage_adds_each_app_without_traffic(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     staged: list[tuple[Release, str]] = []
 
@@ -255,10 +269,96 @@ def test_deploy_stage_adds_each_app_without_traffic(
 
     monkeypatch.setattr(deploy, "find_target", lambda name: _Host())
     monkeypatch.setattr(deploy, "stage", fake_stage)
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
     _run(monkeypatch, "deploy", "stage", "--pull=7", "--merged=abc", "--apps=web")
 
     assert staged == [(Release("web", 7, "abc"), "image-from-web.tar")]
+    assert output.read_text() == 'copies={"web": ["https://x", "https://x"]}\n'
     assert capsys.readouterr().out == (
         "web: version web-prod--pr-7 answers /health and has no traffic yet\n"
     )
+
+
+KAREN_AFTER = [
+    *("deploy", "karen", "--repo=o/r", "--pull=7", "--merged=abc"),
+    *("--branch=ticket/3", "--model=m", '--copies={"web": ["https://1", "https://2"]}'),
+]
+
+
+@pytest.fixture
+def after_merge(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int, str]]:
+    """Karen's job after a merge, with GitHub, Azure and Karen as fakes."""
+    posted: list[tuple[str, int, str]] = []
+
+    class _Host:
+        def login(self, app: str) -> str:
+            return f"login-for-{app}"
+
+    monkeypatch.setattr(deploy, "read_karen_report", lambda *_: None)
+    monkeypatch.setattr(deploy, "read_ticket", lambda *_: "the ticket")
+    monkeypatch.setattr(deploy, "build_image", lambda *_: None)
+    monkeypatch.setattr(deploy, "find_target", lambda name: _Host())
+    monkeypatch.setattr(deploy, "comment", lambda *args: posted.append(args))
+    monkeypatch.setenv("KAREN_OPENROUTER_KEY", "key")
+    return posted
+
+
+@pytest.mark.usefixtures("app_folder")
+@pytest.mark.parametrize("status", ["proven", "contradicted"])
+def test_deploy_karen_posts_her_report_and_a_no_stops_the_release(
+    monkeypatch: pytest.MonkeyPatch,
+    after_merge: list[tuple[str, int, str]],
+    status: Literal["proven", "contradicted"],
+) -> None:
+    judged: list[tuple[object, ...]] = []
+    report = KarenReport((KarenItem("spec", "answers 200", status, "saw it"),), ())
+
+    def fake_judge(*args: object) -> KarenReport:
+        judged.append(args)
+        return report
+
+    monkeypatch.setattr(deploy, "judge_running", fake_judge)
+
+    if status == "proven":
+        _run(monkeypatch, *KAREN_AFTER)
+    else:
+        with pytest.raises(SystemExit, match="Karen says no"):
+            _run(monkeypatch, *KAREN_AFTER)
+
+    ((_, release, copies, ticket, model, key),) = judged
+    assert release == Release("web", 7, "abc")
+    assert (ticket, model, key) == ("the ticket", "m", "key")
+    assert isinstance(copies, list) and len(copies) == 2
+    ((repo, number, text),) = after_merge
+    assert (repo, number) == ("o/r", 7)
+    assert "Commit abc." in text
+
+
+@pytest.mark.usefixtures("app_folder", "after_merge")
+def test_deploy_karen_never_answers_twice_about_one_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(deploy, "read_karen_report", lambda *_: "earlier findings")
+    monkeypatch.setattr(deploy, "judge_running", _must_not_run)
+
+    with pytest.raises(SystemExit, match="Karen already said no to abc"):
+        _run(monkeypatch, *KAREN_AFTER)
+
+
+@pytest.mark.usefixtures("app_folder", "after_merge")
+def test_deploy_karen_needs_no_ticket_for_the_owners_own_pr(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tickets: list[object] = []
+    report = KarenReport((KarenItem("spec", "answers 200", "proven", "saw it"),), ())
+    monkeypatch.setattr(deploy, "read_ticket", _must_not_run)
+    monkeypatch.setattr(
+        deploy, "judge_running", lambda *args: tickets.append(args[3]) or report
+    )
+    owners = [arg.replace("ticket/3", "fix/typo") for arg in KAREN_AFTER]
+
+    _run(monkeypatch, *owners)
+
+    assert tickets == [None]

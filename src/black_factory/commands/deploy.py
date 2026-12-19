@@ -1,21 +1,32 @@
 """Commands that the workflow ``deploy.yml`` uses after a merge."""
 
 import argparse
+import json
 import os
+import sys
+from functools import partial
 from pathlib import Path
 
+from black_factory.agents.karen import decide
+from black_factory.deploy.app_client import AppClient
+from black_factory.deploy.karen_check import judge_running
 from black_factory.deploy.release import stage
 from black_factory.deploy.shipment import check_go, find_apps
+from black_factory.gate.karen_job import format_report
+from black_factory.gate.rules_job import read_ticket
+from black_factory.github.issues import read_issue
+from black_factory.github.pulls import comment, read_karen_report
+from black_factory.sandbox.container import GOOSE_IMAGE, build_image
 from black_factory.settings.app import load_app_settings
 from black_factory.settings.runner import SettingsError
 from black_factory.targets.registry import find_target
-from black_factory.targets.target import Release
+from black_factory.targets.target import Release, Target
 
 
 def add_commands(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
-    """Add ``deploy shipment`` and ``deploy stage``."""
+    """Add ``deploy shipment``, ``deploy stage`` and ``deploy karen``."""
     deploy = commands.add_parser("deploy", help="used by the workflow deploy.yml")
     jobs = deploy.add_subparsers(required=True)
 
@@ -32,23 +43,67 @@ def add_commands(
     staging.add_argument("--images", type=Path, default=Path("images"))
     staging.set_defaults(run=_stage)
 
+    karen = jobs.add_parser("karen", help="let Karen test each app's new version")
+    karen.add_argument("--repo", required=True, help="owner/name")
+    karen.add_argument("--pull", type=int, required=True, help="the merged PR")
+    karen.add_argument("--merged", required=True, help="the PR's merge commit")
+    karen.add_argument("--branch", required=True, help="the PR's branch")
+    karen.add_argument("--copies", required=True, help="as deploy stage wrote them")
+    karen.add_argument("--model", required=True)
+    karen.set_defaults(run=_karen)
+
 
 def _shipment(args: argparse.Namespace) -> None:
     main_folder = Path.cwd()
     check_go(args.repo, main_folder, args.head, args.merged)
     apps = find_apps(main_folder, args.merged)
     print(f"to release: {', '.join(apps) or 'nothing'}")
-    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"apps={' '.join(apps)}\n")
+    _output("apps", " ".join(apps))
 
 
 def _stage(args: argparse.Namespace) -> None:
+    copies: dict[str, list[str]] = {}
     for app in args.apps.split():
-        deploy = load_app_settings(Path.cwd() / "apps" / app).deploy
-        if deploy is None:
-            raise SettingsError(f"{app} is not released")
-        target = find_target(deploy.target)
+        target = _target(app)
         release = Release(app, args.pull, args.merged)
         image = target.store_image(release, args.images / f"{app}.tar")
-        new = stage(target, release, image).new
-        print(f"{app}: version {new.name} answers /health and has no traffic yet")
+        staged = stage(target, release, image)
+        copies[app] = [copy.url for copy in staged.karen_copies]
+        print(
+            f"{app}: version {staged.new.name} answers /health and has no traffic yet"
+        )
+    _output("copies", json.dumps(copies))
+
+
+def _karen(args: argparse.Namespace) -> None:
+    if read_karen_report(args.repo, args.pull, args.merged) is not None:
+        sys.exit(f"Karen already said no to {args.merged}; her report is on the PR")
+    ticket = None
+    if args.branch.startswith("ticket/"):  # the owner's own PRs have none
+        owner = args.repo.split("/")[0]
+        ticket = read_ticket(args.branch, owner, partial(read_issue, args.repo))
+    build_image(GOOSE_IMAGE, Path.cwd() / "image" / "goose")
+    key = os.environ["KAREN_OPENROUTER_KEY"]
+    for app, urls in json.loads(args.copies).items():
+        login = _target(app).login(app)
+        copies = [AppClient(url, login) for url in urls]
+        release = Release(app, args.pull, args.merged)
+        report = judge_running(Path.cwd(), release, copies, ticket, args.model, key)
+        text = format_report(report, args.merged)
+        print(text)
+        comment(args.repo, args.pull, text)
+        if report is None or not decide(report):
+            sys.exit(f"Karen says no to {app}")
+
+
+def _target(app: str) -> Target:
+    deploy = load_app_settings(Path.cwd() / "apps" / app).deploy
+    if deploy is None:
+        raise SettingsError(f"{app} is not released")
+    return find_target(deploy.target)
+
+
+def _output(name: str, value: str) -> None:
+    """Hand ``value`` to the workflow's later jobs."""
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"{name}={value}\n")
