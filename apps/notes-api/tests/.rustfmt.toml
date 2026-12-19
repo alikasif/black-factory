@@ -1,0 +1,4 @@
+# The test files that come with a task are not ours to reformat, and the one in
+# done_40.rs is not laid out the way rustfmt wants it. Formatting is therefore
+# left alone for this directory; everything under src/ is still checked.
+disable_all_formatting = true

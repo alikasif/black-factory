@@ -58,6 +58,32 @@
       }
     },
     "/notes/{id}": {
+      "get": {
+        "summary": "Reads one note",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The id of the note to read",
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The note with that id",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Note" } }
+            }
+          },
+          "404": {
+            "description": "There is no note with that id",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+            }
+          }
+        }
+      },
       "delete": {
         "summary": "Deletes one note",
         "parameters": [
