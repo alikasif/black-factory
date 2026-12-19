@@ -5,3 +5,6 @@
 
 ## Slice 2: delete a note
 `DELETE /notes/{id}` as in the spec.
+
+## Slice 3: read one note
+`GET /notes/{id}` as in the spec.

@@ -10,6 +10,8 @@ A small web API that keeps short notes.
   `{"error": "text is empty"}` and adds nothing.
 - `GET /notes` answers 200 with a JSON list of all notes, in the order they were
   added. The list is empty when there are none.
+- `GET /notes/{id}` answers 200 with that note, `{"id": 1, "text": "..."}`, or
+  404 if there is none.
 - `DELETE /notes/{id}` removes one note and answers 204, or 404 if there is none.
 
 A body that is not the JSON described above gets the web framework's standard
