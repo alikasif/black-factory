@@ -29,6 +29,17 @@ def run_done_test(sandbox: Sandbox, number: int) -> DoneTest:
     return DoneTest.PASSES
 
 
+def is_formatted(sandbox: Sandbox, number: int) -> bool:
+    """Whether ``tests/done_<number>.rs`` is as ``cargo fmt`` would write it.
+
+    The coder may not change that file, so the format check could never pass.
+    """
+    # The edition as Cargo.toml gives it; tr drops a Windows line end, if any.
+    edition = "$(tr -d '\\r' < Cargo.toml | sed -n 's/^edition *= *\"\\(.*\\)\"/\\1/p')"
+    check = f"rustfmt --check --edition {edition} tests/done_{number}.rs"
+    return _cargo(sandbox, check).exit_code == 0
+
+
 def run_checks(sandbox: Sandbox) -> CommandResult:
     """Check format, lint and all tests of the app; stops at the first failure."""
     return _cargo(

@@ -1,6 +1,7 @@
 """The commands that the workflows call. A PR cannot test these on GitHub, because
 the workflows run main's code: a mistake here would block every later PR."""
 
+import json
 import subprocess
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -419,3 +420,24 @@ def test_deploy_tidy_switches_off_karens_copies_that_exist(
     _run(monkeypatch, "deploy", "tidy", "--pull=7", "--apps=web")
 
     assert host.off == ["web-prod--pr-7-try1"]
+
+
+def test_deploy_report_names_the_jobs_that_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reported: list[tuple[object, ...]] = []
+    monkeypatch.setattr(deploy, "open_issue", lambda *args: reported.append(args))
+    results = {
+        "shipment": {"result": "success"},
+        "stage": {"result": "success"},
+        "karen": {"result": "failure"},
+        "switch": {"result": "skipped"},
+    }
+
+    _run(
+        monkeypatch,
+        *("deploy", "report", "--repo=o/r", "--pull=7", "--run-url=https://run"),
+        f"--results={json.dumps(results)}",
+    )
+
+    assert reported == [("o/r", 7, ["karen"], "https://run")]
