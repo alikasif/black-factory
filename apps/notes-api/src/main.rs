@@ -50,7 +50,7 @@ fn app() -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/notes", post(add_note).get(list_notes))
-        .route("/notes/{id}", delete(delete_note))
+        .route("/notes/{id}", delete(delete_note).get(get_note))
         .with_state(App::default())
 }
 
@@ -80,6 +80,19 @@ async fn add_note(State(app): State<App>, Json(new_note): Json<NewNote>) -> AddN
 async fn list_notes(State(app): State<App>) -> Json<Vec<Note>> {
     let notes = app.notes.lock().expect("lock is not poisoned");
     Json(notes.list.clone())
+}
+
+type GetNoteResult = Result<Json<Note>, (StatusCode, Json<ApiError>)>;
+
+async fn get_note(State(app): State<App>, Path(id): Path<u64>) -> GetNoteResult {
+    let notes = app.notes.lock().expect("lock is not poisoned");
+    let Some(note) = notes.list.iter().find(|note| note.id == id) else {
+        let error = ApiError {
+            error: "note not found",
+        };
+        return Err((StatusCode::NOT_FOUND, Json(error)));
+    };
+    Ok(Json(note.clone()))
 }
 
 type DeleteNoteResult = Result<StatusCode, (StatusCode, Json<ApiError>)>;
