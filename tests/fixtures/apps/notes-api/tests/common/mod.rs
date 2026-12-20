@@ -1,7 +1,6 @@
 //! Starts the real server for a test, and talks to it over HTTP.
 
-// Each test file uses only some of these helpers.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only some of these helpers")]
 
 use std::net::TcpListener;
 use std::process::{Child, Command};
