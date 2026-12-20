@@ -34,6 +34,11 @@ def main(tmp_path: Path) -> Path:
     app = tmp_path / "apps" / "notes"
     app.mkdir(parents=True)
     (app / "factory.toml").write_text("max_turns = 5\nrisky_paths = ['src/auth/**']\n")
+    (app / "docs").mkdir()
+    (app / "docs" / "spec.md").write_text("- `GET /notes` lists the notes.\n")
+    (app / "openapi.json").write_text('{"paths": {"/notes": {"get": {}}}}')
+    (app / "src").mkdir()
+    (app / "src" / "main.rs").write_text('.route("/notes", get(list))\n')
     return tmp_path
 
 
@@ -93,3 +98,28 @@ def test_any_other_branch_needs_the_owner(main: Path, branch: str) -> None:
     assert verdict.violations == []
     assert verdict.human_needed
     assert not verdict.karen_needed
+
+
+def test_a_route_missing_from_openapi_is_a_violation(main: Path) -> None:
+    code = ChangedFile(
+        "apps/notes/src/main.rs",
+        '.route("/notes", get(list))\n',
+        '.route("/notes", get(list))\n.route("/notes/count", get(count))\n',
+    )
+
+    assert _check(main, DONE, code).violations == [
+        "apps/notes/src/main.rs: the route /notes/count is not in openapi.json"
+    ]
+
+
+def test_an_endpoint_the_spec_does_not_name_is_a_violation(main: Path) -> None:
+    openapi = ChangedFile(
+        "apps/notes/openapi.json",
+        '{"paths": {"/notes": {"get": {}}}}',
+        '{"paths": {"/notes": {"get": {}, "delete": {}}}}',
+    )
+
+    problem = "DELETE /notes: in openapi.json, but the spec names it nowhere"
+    assert _check(main, DONE, CODE, openapi).violations == [
+        f"apps/notes/openapi.json: {problem}"
+    ]
