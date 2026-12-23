@@ -1,5 +1,6 @@
 """Container Apps as a host, through fake ``az`` and ``docker``."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -56,6 +57,8 @@ class FakeAzure:
                     "template": {"containers": [{"env": env}]},
                 },
             }
+        if args[:3] == ("monitor", "metrics", "list"):
+            return {"value": [{"timeseries": [{"data": [{"total": 2.0}, {}]}]}]}
         raise AssertionError(f"unexpected az call {args}")
 
 
@@ -184,3 +187,24 @@ def test_a_version_is_switched_off_by_name(azure: FakeAzure) -> None:
 
 def test_the_live_address_is_the_apps_own(azure: FakeAzure) -> None:
     assert APPS.address("web") == "https://web-prod.example.io"
+
+
+def test_server_errors_are_the_new_versions_5xx_since_the_switch(
+    azure: FakeAzure,
+) -> None:
+    since = datetime(2026, 12, 23, 11, 30, 5, tzinfo=UTC)
+    version = Version("web-prod--pr-7", "https://pr-7", "abc")
+
+    assert APPS.server_errors("web", version, since) == 2
+
+    (read,) = azure.calls
+    assert read == (
+        *("monitor", "metrics", "list", "--resource", "web-prod"),
+        *("--resource-type", "Microsoft.App/containerApps", *WHERE),
+        *("--metric", "Requests", "--interval", "PT1M", "--aggregation", "Total"),
+        *("--start-time", "2026-12-23T11:30:05Z"),
+        *(
+            "--filter",
+            "revisionName eq 'web-prod--pr-7' and statusCodeCategory eq '5xx'",
+        ),
+    )

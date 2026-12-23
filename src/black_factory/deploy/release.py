@@ -2,9 +2,13 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NoReturn
 
 from black_factory.deploy.app_client import AppClient
+from black_factory.deploy.watch import watch_errors
 from black_factory.targets.target import HostError, Release, Target, Version
+
+WATCH_MINUTES = 10  # after the switch; any server error moves traffic back
 
 
 class ReleaseFailed(Exception):
@@ -44,6 +48,8 @@ def switch(
 ) -> None:
     """After Karen's go: all traffic to ``new``, and back if it fails right after.
 
+    Right after: ``/health`` fails, or it answers any server error in the watch.
+
     ``is_older(a, b)``: whether commit ``a`` came before commit ``b`` on main.
     """
     app = release.app
@@ -51,15 +57,23 @@ def switch(
     if before.commit is not None and is_older(release.commit, before.commit):
         raise ReleaseFailed(f"{app}: prod already runs something newer; nothing moved")
     target.send_traffic(app, new)
-    if AppClient(target.address(app), target.login(app)).wait_healthy():
-        return
+    if not AppClient(target.address(app), target.login(app)).wait_healthy():
+        _switch_back(target, app, before, "the new version failed after the switch")
+    try:
+        errors = watch_errors(target, app, new, WATCH_MINUTES)
+    except HostError as error:
+        reason = f"could not read the new version's error counts ({error})"
+        _switch_back(target, app, before, reason)
+    if errors:
+        reason = f"{errors} server errors in the watch after the switch"
+        _switch_back(target, app, before, reason)
+
+
+def _switch_back(target: Target, app: str, before: Version, reason: str) -> NoReturn:
     try:
         target.send_traffic(app, before)
     except HostError as error:
         raise ReleaseFailed(
-            f"{app}: the new version failed after the switch, and it could not "
-            f"switch back to {before.name}: {error}"
+            f"{app}: {reason}, and it could not switch back to {before.name}: {error}"
         ) from error
-    raise ReleaseFailed(
-        f"{app}: the new version failed after the switch; the previous version is back"
-    )
+    raise ReleaseFailed(f"{app}: {reason}; the previous version is back")
