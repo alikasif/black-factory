@@ -38,6 +38,27 @@ jobs:
           uv run --locked --no-dev black-factory gate rules \
             --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --head "$HEAD"
 
+  # Code quality of every app the PR changes: coverage of the changed lines and
+  # a dependency audit. Settings come from main; the PR's code runs only in the
+  # sandbox, so a PR can neither change nor escape its gates.
+  quality:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # main, and the PR's commits, to compare them
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: uv run --locked --no-dev black-factory gate quality --head "$HEAD"
+
   karen:
     needs: rules
     if: needs.rules.outputs.karen_needed == 'true'
@@ -81,7 +102,7 @@ jobs:
 
   go-ahead:
     if: always()
-    needs: [rules, karen, human-review]
+    needs: [rules, quality, karen, human-review]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -93,11 +114,13 @@ jobs:
           enable-cache: false
       - env:
           RULES: ${{ needs.rules.result }}
+          QUALITY: ${{ needs.quality.result }}
           KAREN: ${{ needs.karen.result }}
           KAREN_NEEDED: ${{ needs.rules.outputs.karen_needed }}
           HUMAN: ${{ needs.human-review.result }}
           HUMAN_NEEDED: ${{ needs.rules.outputs.human_needed }}
         run: |
           uv run --locked --no-dev black-factory gate go-ahead \
-            --rules "$RULES" --karen "$KAREN" --karen-needed "$KAREN_NEEDED" \
+            --rules "$RULES" --quality "$QUALITY" \
+            --karen "$KAREN" --karen-needed "$KAREN_NEEDED" \
             --human "$HUMAN" --human-needed "$HUMAN_NEEDED"

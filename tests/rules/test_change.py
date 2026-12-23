@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from black_factory.rules.change import ChangedFile, read_change
+from black_factory.rules.change import ChangedFile, added_lines, read_change
 
 
 @pytest.fixture
@@ -79,3 +79,32 @@ def _git(repo: Path, *args: str) -> str:
         encoding="utf-8",
     )
     return done.stdout
+
+
+DIFF = """diff --git a/apps/web/src/main.rs b/apps/web/src/main.rs
+index 1..2 100644
+--- a/apps/web/src/main.rs
++++ b/apps/web/src/main.rs
+@@ -3,2 +3,3 @@ fn main() {
+ kept
+-old
++new one
++new two
+@@ -20,0 +22 @@
++added later
+diff --git a/apps/web/docs/spec.md b/apps/web/docs/spec.md
+--- a/apps/web/docs/spec.md
++++ b/apps/web/docs/spec.md
+@@ -1 +1 @@
+-x
++y
+diff --git a/apps/web/src/gone.rs b/apps/web/src/gone.rs
+--- a/apps/web/src/gone.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+"""
+
+
+def test_added_lines_are_read_from_a_diff_by_path_inside_the_app() -> None:
+    assert added_lines(DIFF, "web") == {"src/main.rs": {4, 5, 22}, "docs/spec.md": {1}}

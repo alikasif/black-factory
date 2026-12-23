@@ -10,9 +10,12 @@ from pathlib import Path
 from black_factory.agents.coder import write_change
 from black_factory.agents.goose import AgentFailed
 from black_factory.agents.reviewer import Finding, review_change
+from black_factory.gate.quality_job import run_stations
 from black_factory.github import issues, pulls
+from black_factory.quality.report import as_text, stops
 from black_factory.repo.clone import Clone
 from black_factory.repo.workspace import UnsafeFile, copy_app_back, copy_app_out
+from black_factory.rules.change import added_lines
 from black_factory.runner.follow import follow_until_closed
 from black_factory.sandbox.cargo import (
     DoneTest,
@@ -191,9 +194,18 @@ class _Job:
                 )
 
     def _check(self) -> CommandResult:
+        """Format, lint and tests, then the quality stations; what failed, as text."""
         print("running the checks")
         with self._copy() as work, Sandbox(work, network=True) as sandbox:
-            return run_checks(sandbox)
+            result = run_checks(sandbox)
+        if result.exit_code:
+            return result
+        print("running the quality gates")
+        changed = added_lines(self.clone.diff(), self.ticket.app)
+        with self._copy() as work:
+            stations = run_stations(work, changed, load_app_settings(self._app))
+        failed = stops(stations)
+        return CommandResult(1, as_text(failed)) if failed else result
 
     @contextmanager
     def _copy(self) -> Generator[Path]:

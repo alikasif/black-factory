@@ -28,6 +28,7 @@ class AppSettings:
     max_turns: int
     risky_paths: tuple[str, ...]
     deploy: DeploySettings | None = None
+    coverage_floor: float = 0.8  # share of the changed lines the tests must run
 
 
 def load_app_settings(app_dir: Path) -> AppSettings:

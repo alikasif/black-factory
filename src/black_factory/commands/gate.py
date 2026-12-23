@@ -9,23 +9,29 @@ from pathlib import Path
 from black_factory.agents.karen import decide
 from black_factory.gate.go_ahead import allowed
 from black_factory.gate.karen_job import format_report, judge_change
+from black_factory.gate.quality_job import judge_quality
 from black_factory.gate.rules_job import check_rules, read_ticket
 from black_factory.github.issues import read_issue
 from black_factory.github.pulls import comment, read_karen_report
+from black_factory.quality.report import as_text, stops
 from black_factory.rules.change import read_change
-from black_factory.sandbox.container import build_images
+from black_factory.sandbox.container import SANDBOX_IMAGE, build_image, build_images
 
 
 def add_commands(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
 ) -> None:
-    """Add ``gate rules``, ``gate karen`` and ``gate go-ahead``."""
+    """Add ``gate rules``, ``gate quality``, ``gate karen`` and ``gate go-ahead``."""
     gate = commands.add_parser("gate", help="used by the workflow karen.yml")
     jobs = gate.add_subparsers(required=True)
 
     rules = jobs.add_parser("rules", help="check a PR's files against the rules")
     _add_pull_request(rules)
     rules.set_defaults(run=_rules)
+
+    quality = jobs.add_parser("quality", help="run the code-quality stations")
+    quality.add_argument("--head", required=True, help="the PR's last commit")
+    quality.set_defaults(run=_quality)
 
     karen = jobs.add_parser("karen", help="let Karen judge a ticket's PR")
     _add_pull_request(karen)
@@ -34,7 +40,10 @@ def add_commands(
     karen.set_defaults(run=_karen)
 
     go_ahead = jobs.add_parser("go-ahead", help="decide from the other jobs' results")
-    for name in ("--rules", "--karen", "--karen-needed", "--human", "--human-needed"):
+    for name in (
+        *("--rules", "--quality", "--karen", "--karen-needed"),
+        *("--human", "--human-needed"),
+    ):
         go_ahead.add_argument(name, required=True)
     go_ahead.set_defaults(run=_go_ahead)
 
@@ -78,9 +87,22 @@ def _karen(args: argparse.Namespace) -> None:
         sys.exit("Karen says no")
 
 
+def _quality(args: argparse.Namespace) -> None:
+    main_folder = Path.cwd()
+    build_image(SANDBOX_IMAGE, main_folder / "image" / "sandbox")
+    results = judge_quality(main_folder, args.head)
+    for app, stations in results.items():
+        print(f"# {app}\n{as_text(stations)}\n")
+    if not results:
+        print("no app changed beyond its documents")
+    if any(stops(stations) for stations in results.values()):
+        sys.exit("a quality gate failed")
+
+
 def _go_ahead(args: argparse.Namespace) -> None:
     if not allowed(
         rules=args.rules,
+        quality=args.quality,
         karen=args.karen,
         karen_needed=args.karen_needed,
         human=args.human,

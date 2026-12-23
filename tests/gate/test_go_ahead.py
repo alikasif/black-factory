@@ -4,6 +4,7 @@ from black_factory.gate.go_ahead import allowed
 
 YES = {
     "rules": "success",
+    "quality": "success",
     "karen": "success",
     "karen_needed": "true",
     "human": "skipped",
@@ -50,3 +51,8 @@ def test_only_a_clear_false_lets_a_skipped_job_pass(who: str, needed: str) -> No
 
 def test_without_karen_the_owner_must_click() -> None:
     assert not allowed(**YES | {"karen": "skipped", "karen_needed": "false"})
+
+
+@pytest.mark.parametrize("quality", ["failure", "skipped", "cancelled"])
+def test_no_go_without_the_quality_gates(quality: str) -> None:
+    assert not allowed(**YES | {"quality": quality})

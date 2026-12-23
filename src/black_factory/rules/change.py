@@ -1,5 +1,6 @@
 """What a PR changes, read from git as plain data. Nothing of the PR is run."""
 
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -56,3 +57,32 @@ def _read_blob(repo: Path, blob: str) -> str | None:
 def _git(repo: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
     return done.stdout.decode("utf-8", errors="replace")
+
+
+_NEW_FILE = re.compile(r"^\+\+\+ b/(.+)$")
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,\d+)? @@")
+
+
+def added_lines(diff: str, app: str) -> dict[str, set[int]]:
+    """The lines a unified ``diff`` adds or changes, by path inside ``apps/<app>/``.
+
+    Removed files and files outside the app are left out.
+    """
+    prefix = f"apps/{app}/"
+    lines: dict[str, set[int]] = {}
+    path: str | None = None
+    number = 0
+    for line in diff.splitlines():
+        if new_file := _NEW_FILE.match(line):
+            name = new_file[1]
+            path = name.removeprefix(prefix) if name.startswith(prefix) else None
+        elif line.startswith("+++ "):
+            path = None  # /dev/null: the file was removed
+        elif hunk := _HUNK.match(line):
+            number = int(hunk[1])
+        elif path is not None and line.startswith("+"):
+            lines.setdefault(path, set()).add(number)
+            number += 1
+        elif line.startswith(" "):
+            number += 1
+    return lines

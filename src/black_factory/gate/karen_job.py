@@ -1,13 +1,12 @@
 """Job ``karen``: let Karen judge a ticket's PR, and write down what she found."""
 
-import io
 import subprocess
-import tarfile
 import tempfile
 from pathlib import Path
 
 from black_factory.agents.goose import AgentFailed
 from black_factory.agents.karen import KarenBrief, KarenReport, decide, inspect
+from black_factory.repo.workspace import export_app
 from black_factory.sandbox.cargo import fetch_crates
 from black_factory.sandbox.container import Sandbox
 from black_factory.tickets.ticket import Ticket
@@ -37,7 +36,7 @@ def judge_change(
     for _ in range(_TRIES):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             work = Path(folder) / ticket.app
-            _export(main, head, app, work)
+            export_app(main, head, app, work)
             with Sandbox(work, network=True) as sandbox:
                 fetch_crates(sandbox)
             with Sandbox(work, network=False) as sandbox:
@@ -68,13 +67,6 @@ def format_report(report: KarenReport | None, head: str) -> str:
         f"{len(report.unrequested)} things nobody asked for.\n\n"
         f"```text\n{block}\n```\n"
     )
-
-
-def _export(repo: Path, head: str, app: str, to: Path) -> None:
-    """Write the app as it is in commit ``head`` to the new folder ``to``."""
-    archive = _git(repo, "archive", "--format=tar", f"{head}:{app}")
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(to, filter="data")
 
 
 def _git(repo: Path, *args: str) -> bytes:
