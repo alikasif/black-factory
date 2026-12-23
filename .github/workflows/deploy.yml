@@ -171,11 +171,12 @@ jobs:
             --branch "$BRANCH" --copies "$COPIES" --model "$MODEL"
 
   # Only after Karen's go: all traffic to the version she tested, and back to the
-  # previous one if it fails right after the switch.
+  # previous one if it fails right after the switch: /health, then a 10-minute
+  # watch for server errors, read for 3 minutes more because counts arrive late.
   switch:
     needs: [shipment, karen]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: prod
     permissions:
       contents: read

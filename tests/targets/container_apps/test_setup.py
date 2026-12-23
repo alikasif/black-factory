@@ -22,6 +22,7 @@ ACCOUNT = Account(
 APP_ID = "00000000-0000-0000-0000-00000000000d"
 URI = f"api://{ACCOUNT.tenant}/web-prod"
 SUBJECTS = {"prod": "repo:o@1/r@2:environment:prod", "prod-test": "repo:o@1/r@2:..."}
+METRICS_READ = "Microsoft.Insights/metrics/read"
 GROUP_ID = f"/subscriptions/{ACCOUNT.subscription}/resourceGroups/black-factory"
 
 
@@ -33,12 +34,16 @@ class FakeAzure:
     calls: list[tuple[str, ...]] = field(default_factory=list)
     sent: list[tuple[str, str, dict[str, object]]] = field(default_factory=list)
     role: dict[str, object] = field(default_factory=dict)
+    role_actions: tuple[str, ...] = access.ROLE_ACTIONS  # the role's, once it exists
 
     def az(self, *args: str) -> str:
         self.calls.append(args)
         if args[:2] == ("identity", "show") and "--query" in args:
             return f"{args[args.index('--query') + 1]}-of-{_value(args, '--name')}\n"
-        if args[:3] == ("role", "definition", "create"):
+        if args[:3] in (
+            ("role", "definition", "create"),
+            ("role", "definition", "update"),
+        ):
             file = _value(args, "--role-definition")
             self.role = json.loads(Path(file).read_text(encoding="utf-8"))
         if args[:3] == ("rest", "--method", "GET") and not self.exists:
@@ -59,7 +64,10 @@ class FakeAzure:
             return {"traffic": [{"latestRevision": not self.exists, "weight": 100}]}
         if args[:2] == ("containerapp", "show"):
             return {"properties": {"latestRevisionName": "web-prod--first"}}
-        if args[:3] in (("role", "definition", "list"), ("role", "assignment", "list")):
+        if args[:3] == ("role", "definition", "list"):
+            permissions = [{"actions": list(self.role_actions), "notActions": []}]
+            return [{"id": "x", "permissions": permissions}] if self.exists else []
+        if args[:3] == ("role", "assignment", "list"):
             return [{"id": "x"}] if self.exists else []
         raise AssertionError(f"unexpected az call {args}")
 
@@ -75,9 +83,11 @@ class FakeAzure:
 
 
 @pytest.fixture
-def azure(monkeypatch: pytest.MonkeyPatch) -> Callable[[bool], FakeAzure]:
-    def _make(exists: bool) -> FakeAzure:
-        fake = FakeAzure(exists)
+def azure(monkeypatch: pytest.MonkeyPatch) -> Callable[..., FakeAzure]:
+    def _make(
+        exists: bool, role_actions: tuple[str, ...] = access.ROLE_ACTIONS
+    ) -> FakeAzure:
+        fake = FakeAzure(exists, role_actions=role_actions)
         for module in (account, access, setup):
             for name in ("az", "az_json", "send"):
                 if hasattr(module, name):
@@ -235,9 +245,34 @@ def test_the_deployer_role_cannot_touch_the_sign_in(
 
     actions = role["Actions"]
     assert isinstance(actions, list)
-    assert all(action.startswith("Microsoft.App/containerApps/") for action in actions)
+    app_actions = [action for action in actions if action != METRICS_READ]
+    assert all(
+        action.startswith("Microsoft.App/containerApps/") for action in app_actions
+    )
     assert not any("authConfigs" in action or "*" in action for action in actions)
     assert role["AssignableScopes"] == [GROUP_ID]
+
+
+def test_the_deployer_role_may_read_request_counts_for_the_watch_window(
+    azure: Callable[..., FakeAzure],
+) -> None:
+    actions = azure(False).role["Actions"]
+
+    assert isinstance(actions, list)
+    assert METRICS_READ in actions
+
+
+def test_an_older_deployer_role_is_brought_up_to_date(
+    azure: Callable[..., FakeAzure],
+) -> None:
+    older = tuple(action for action in access.ROLE_ACTIONS if action != METRICS_READ)
+
+    fake = azure(True, older)
+
+    assert any(call[:3] == ("role", "definition", "update") for call in fake.calls)
+    assert fake.role["Name"] == "black-factory-deployer"
+    assert fake.role["Actions"] == list(access.ROLE_ACTIONS)
+    assert fake.created() == []
 
 
 def test_the_deployer_may_release_this_app_only(

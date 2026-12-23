@@ -3,6 +3,7 @@
 import os
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Self
 
@@ -115,6 +116,26 @@ class ContainerApps:
         az(
             *("containerapp", "revision", "deactivate", "--name", copy_name(app)),
             *("--revision", version.name, *self._where()),
+        )
+
+    def server_errors(self, app: str, version: Version, since: datetime) -> int:
+        """From Azure's request counts, by version and status category."""
+        found = az_json(
+            *("monitor", "metrics", "list", "--resource", copy_name(app)),
+            *("--resource-type", "Microsoft.App/containerApps", *self._where()),
+            *("--metric", "Requests", "--interval", "PT1M", "--aggregation", "Total"),
+            *("--start-time", since.strftime("%Y-%m-%dT%H:%M:%SZ")),
+            *(
+                "--filter",
+                f"revisionName eq '{version.name}' and statusCodeCategory eq '5xx'",
+            ),
+        )
+        return int(
+            sum(
+                point.get("total", 0)
+                for series in found["value"][0]["timeseries"]
+                for point in series["data"]
+            )
         )
 
     def _where(self) -> tuple[str, ...]:

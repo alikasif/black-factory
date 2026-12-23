@@ -2,6 +2,7 @@
 
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from black_factory.targets.container_apps.account import (
     ARM,
@@ -17,14 +18,16 @@ from black_factory.targets.container_apps.az import az, az_json, json_file, send
 
 AZURE_CLI = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"  # Azure CLI's fixed client id
 ROLE = "black-factory-deployer"
-# Add versions, move traffic, switch versions off. Nothing on the sign-in
-# (authConfigs), so no job can make an app public.
-_ROLE_ACTIONS = (
+# Add versions, move traffic, switch versions off, and read the request counts
+# for the watch window. Nothing on the sign-in (authConfigs), so no job can make
+# an app public.
+ROLE_ACTIONS = (
     "Microsoft.App/containerApps/read",
     "Microsoft.App/containerApps/write",
     "Microsoft.App/containerApps/revisions/read",
     "Microsoft.App/containerApps/revisions/activate/action",
     "Microsoft.App/containerApps/revisions/deactivate/action",
+    "Microsoft.Insights/metrics/read",
 )
 _GITHUB = "https://token.actions.githubusercontent.com"
 _TOKEN_EXCHANGE = "api://AzureADTokenExchange"
@@ -149,27 +152,37 @@ def trust_github(trust: tuple[str, ...], subject: str) -> None:
     )
 
 
-def role_exists(account: Account) -> bool:
-    found = az_json(
-        *("role", "definition", "list", "--name", ROLE),
-        *("--scope", group_id(account), "--subscription", account.subscription),
-    )
-    return bool(found)
+def role_current(account: Account) -> bool:
+    """Whether the role exists with exactly today's actions."""
+    found = _find_role(account)
+    if not found:
+        return False
+    (permissions,) = found[0]["permissions"]
+    return sorted(permissions["actions"]) == sorted(ROLE_ACTIONS)
 
 
-def create_role(account: Account) -> None:
+def write_role(account: Account) -> None:
+    """Create the role, or bring an older one up to today's actions."""
     role = {
         "Name": ROLE,
         "Description": "Adds versions of a black-factory app and moves its traffic",
-        "Actions": list(_ROLE_ACTIONS),
+        "Actions": list(ROLE_ACTIONS),
         "NotActions": [],
         "AssignableScopes": [group_id(account)],
     }
+    verb = "update" if _find_role(account) else "create"
     with json_file(role) as file:
         az(
-            *("role", "definition", "create", "--role-definition", str(file)),
+            *("role", "definition", verb, "--role-definition", str(file)),
             *("--subscription", account.subscription),
         )
+
+
+def _find_role(account: Account) -> list[dict[str, Any]]:
+    return az_json(
+        *("role", "definition", "list", "--name", ROLE),
+        *("--scope", group_id(account), "--subscription", account.subscription),
+    )
 
 
 def deployer_assigned(account: Account, app: str) -> bool:

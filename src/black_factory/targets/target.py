@@ -1,6 +1,7 @@
 """What any host that runs an app must be able to do."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -60,4 +61,8 @@ class Target(Protocol):
 
     def switch_off(self, app: str, version: Version) -> None:
         """Switch ``version`` off; it keeps nothing running and costs nothing."""
+        ...
+
+    def server_errors(self, app: str, version: Version, since: datetime) -> int:
+        """Requests ``version`` answered with a server error (5xx) since ``since``."""
         ...

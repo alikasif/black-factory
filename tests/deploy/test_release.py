@@ -1,6 +1,7 @@
 """The order of a release, against a fake host."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -45,12 +46,35 @@ class FakeHost:
     def login(self, app: str) -> str:
         return f"login-for-{app}"
 
+    def server_errors(self, app: str, version: Version, since: datetime) -> int:
+        return 0  # the watch itself is replaced; see ``watch``
+
     def store_image(self, release: Release, archive: Path) -> str:
         return IMAGE
 
     def add_version(self, release: Release, image: str, name: str) -> Version:
         self.added.append(f"{name} {image}")
         return Version(name=name, url=f"https://{name}", commit=release.commit)
+
+
+@dataclass
+class Watch:
+    """Stands in for the watch window: records what was watched, answers ``errors``."""
+
+    errors: int = 0
+    watched: list[tuple[str, str, int]] = field(default_factory=list)
+
+
+@pytest.fixture(autouse=True)
+def watch(monkeypatch: pytest.MonkeyPatch) -> Watch:
+    seen = Watch()
+
+    def _watch(target: object, app: str, version: Version, minutes: int) -> int:
+        seen.watched.append((app, version.name, minutes))
+        return seen.errors
+
+    monkeypatch.setattr(release, "watch_errors", _watch)
+    return seen
 
 
 @dataclass
@@ -101,13 +125,30 @@ def _never_older(new: str, live: str) -> bool:
     return False
 
 
-def test_her_go_moves_all_traffic_to_the_new_version(health: Health) -> None:
+def test_her_go_moves_all_traffic_to_the_new_version(
+    health: Health, watch: Watch
+) -> None:
     host = FakeHost()
 
     switch(host, RELEASE, NEW, _never_older)
 
     assert host.moves == ["web-prod--pr-7"]
     assert health.checked == [("https://web-live", "login-for-web")]
+    assert watch.watched == [("web", "web-prod--pr-7", 10)]
+
+
+def test_server_errors_in_the_watch_window_bring_the_old_version_back(
+    health: Health, watch: Watch
+) -> None:
+    watch.errors = 2
+    host = FakeHost()
+
+    with pytest.raises(
+        ReleaseFailed, match="2 server errors .* previous version is back"
+    ):
+        switch(host, RELEASE, NEW, _never_older)
+
+    assert host.moves == ["web-prod--pr-7", "web-prod--pr-6"]
 
 
 def test_nothing_moves_when_prod_already_runs_something_newer(health: Health) -> None:

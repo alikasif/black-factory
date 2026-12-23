@@ -12,12 +12,12 @@ from black_factory.targets.container_apps.access import (
     Identity,
     assign_deployer,
     create_identity,
-    create_role,
     deployer_assigned,
     register_app,
     require_login,
-    role_exists,
+    role_current,
     trust_github,
+    write_role,
 )
 from black_factory.targets.container_apps.account import (
     ARM,
@@ -79,9 +79,9 @@ def list_steps(
             for step in _login_steps(identity, region, group, subjects)
         ],
         Step(
-            f"role {ROLE}: versions and traffic only, nothing on the sign-in",
-            partial(role_exists, account),
-            partial(create_role, account),
+            f"role {ROLE}: versions, traffic and request counts; not the sign-in",
+            partial(role_current, account),
+            partial(write_role, account),
         ),
         Step(
             f"app registration {name}, for logins to the app",
