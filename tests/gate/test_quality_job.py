@@ -8,6 +8,7 @@ import pytest
 from black_factory.gate import quality_job
 from black_factory.gate.quality_job import changed_apps, judge_quality
 from black_factory.quality.report import StationResult
+from black_factory.rules.change import added_lines
 from black_factory.settings.app import AppSettings
 
 SETTINGS = "max_turns = 5\nrisky_paths = []\ncoverage_floor = 0.6\n"
@@ -37,25 +38,24 @@ def test_only_apps_whose_files_beyond_docs_changed(repo: tuple[Path, str]) -> No
     assert changed_apps(main, head) == ["web"]
 
 
-def test_the_stations_get_the_prs_app_its_changed_lines_and_mains_settings(
+def test_the_stations_get_the_prs_app_its_diff_and_mains_settings(
     repo: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     main, head = repo
-    seen: list[tuple[str, dict[str, set[int]], float]] = []
+    seen: list[tuple[str, str, dict[str, set[int]], float]] = []
 
     def stations(
-        work: Path, changed: dict[str, set[int]], settings: AppSettings
+        work: Path, app: str, diff: str, settings: AppSettings
     ) -> list[StationResult]:
-        seen.append(
-            ((work / "src" / "main.rs").read_text(), changed, settings.coverage_floor)
-        )
+        main_rs = (work / "src" / "main.rs").read_text()
+        seen.append((main_rs, app, added_lines(diff, app), settings.coverage_floor))
         return [StationResult("coverage", True, True, "fine")]
 
     monkeypatch.setattr(quality_job, "run_stations", stations)
 
     results = judge_quality(main, head)
 
-    assert seen == [("one\ntwo\nthree\n", {"src/main.rs": {3}}, 0.6)]
+    assert seen == [("one\ntwo\nthree\n", "web", {"src/main.rs": {3}}, 0.6)]
     assert results == {"web": [StationResult("coverage", True, True, "fine")]}
 
 

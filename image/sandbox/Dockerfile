@@ -25,6 +25,12 @@ RUN tar -xzf /tmp/llvm-cov.tar.gz -C /usr/local/cargo/bin cargo-llvm-cov \
     && apt-get update -qq && apt-get install -y -qq --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# cargo-mutants' prebuilt file needs a newer C library than this image has, so it
+# is built here, with the exact crate versions of its own lock file.
+ARG MUTANTS=27.1.0
+RUN cargo install --locked --root /usr/local/cargo cargo-mutants@${MUTANTS} \
+    && rm -rf /usr/local/cargo/registry
+
 RUN rustup component add rustfmt clippy llvm-tools-preview \
     && useradd --create-home --uid ${AGENT_UID} agent \
     && mkdir -p /home/agent/.cargo/registry /target /work \

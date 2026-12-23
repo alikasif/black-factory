@@ -86,3 +86,23 @@ def added_lines(diff: str, app: str) -> dict[str, set[int]]:
         elif line.startswith(" "):
             number += 1
     return lines
+
+
+def app_diff(diff: str, app: str) -> str:
+    """The part of a git ``diff`` inside ``apps/<app>/``, naming paths inside the app.
+
+    Only the headers of each file are rewritten, never the changed lines.
+    """
+    prefix = f"apps/{app}/"
+    kept: list[str] = []
+    inside = header = False
+    for line in diff.splitlines(keepends=True):
+        if line.startswith("diff --git "):
+            inside, header = f" b/{prefix}" in line, True
+        elif line.startswith("@@"):
+            header = False
+        if inside:
+            if header:
+                line = line.replace(f"a/{prefix}", "a/").replace(f"b/{prefix}", "b/")
+            kept.append(line)
+    return "".join(kept)
