@@ -1,13 +1,15 @@
 //! Starts the real server for a test, and talks to it over HTTP.
 
-// Each test file uses only some of these helpers.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test file uses only some of these helpers")]
 
 use std::net::TcpListener;
 use std::process::{Child, Command};
 use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
 
 /// The running server. Stopped when dropped.
 pub struct Server {
@@ -90,7 +92,18 @@ fn read(mut response: ureq::http::Response<ureq::Body>) -> (u16, String) {
 }
 
 impl Drop for Server {
+    /// Asks the server to stop, as the platform does, so it exits normally: under
+    /// a coverage tool, only a normal exit writes the counts. Killed if it hangs.
     fn drop(&mut self) {
+        let pid = i32::try_from(self.process.id()).expect("a process id fits");
+        let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = self.process.try_wait() {
+                return;
+            }
+            sleep(Duration::from_millis(20));
+        }
         let _ = self.process.kill();
         let _ = self.process.wait();
     }
