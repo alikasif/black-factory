@@ -39,19 +39,31 @@ def test_only_changed_lines_that_are_code_count() -> None:
 
 @pytest.mark.docker
 @pytest.mark.usefixtures("sandbox_image")
-@pytest.mark.parametrize(("floor", "passed"), [(0.5, True), (1.0, False)])
+@pytest.mark.parametrize(
+    ("changed_code", "passed"), [("health", True), ("never", False)]
+)
 def test_a_real_run_counts_lines_the_started_server_runs(
-    tmp_path: Path, floor: float, passed: bool
+    tmp_path: Path, changed_code: str, passed: bool
 ) -> None:
-    """The tests start the server; its lines count once it stops cleanly."""
+    """The tests start the server and call /health; a handler no test calls fails."""
     work = tmp_path / "notes-api"
     copy_app_out(FIXTURES, "notes-api", work)
+    main = work / "src" / "main.rs"
+    code = main.read_text(encoding="utf-8").replace(
+        '.route("/health", get(health))',
+        '.route("/health", get(health)).route("/never", get(never))',
+    )
+    code += 'async fn never() -> &\'static str {\n    "never"\n}\n'
+    main.write_text(code, encoding="utf-8", newline="\n")
+    lines = code.splitlines()
+    start = next(i for i, line in enumerate(lines, 1) if f"fn {changed_code}()" in line)
     with Sandbox(work, network=True) as sandbox:
         fetch_crates(sandbox)
-    changed = {"src/main.rs": set(range(1, 40))}
 
     with Sandbox(work, network=False) as sandbox:
-        result = measure_changed_lines(sandbox, changed, floor)
+        result = measure_changed_lines(
+            sandbox, {"src/main.rs": set(range(start, start + 3))}, 0.8
+        )
 
-    assert result.passed == passed
+    assert result.passed == passed, result.text
     assert result.blocking

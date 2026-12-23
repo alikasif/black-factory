@@ -7,7 +7,6 @@ from black_factory.repo.workspace import copy_app_out
 from black_factory.sandbox.container import Sandbox
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
-REPO = Path(__file__).parents[2]
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
 
@@ -15,9 +14,8 @@ pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("sandbox_image")]
 def _app(tmp_path: Path, with_settings: bool) -> Path:
     work = tmp_path / "notes-api"
     copy_app_out(FIXTURES, "notes-api", work)
-    if with_settings:
-        deny = (REPO / "apps" / "notes-api" / "deny.toml").read_text(encoding="utf-8")
-        (work / "deny.toml").write_text(deny, encoding="utf-8")
+    if not with_settings:
+        (work / "deny.toml").unlink()
     return work
 
 
