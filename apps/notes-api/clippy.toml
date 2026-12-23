@@ -1,0 +1,2 @@
+# Short functions are easier to check; see [lints] in Cargo.toml.
+too-many-lines-threshold = 40

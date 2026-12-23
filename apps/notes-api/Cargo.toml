@@ -7,7 +7,22 @@ publish = false
 [dependencies]
 axum = "0.8.9"
 serde = { version = "1", features = ["derive"] }
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "signal"] }
 
 [dev-dependencies]
+nix = { version = "0.32.0", features = ["signal"] }
 ureq = "3.6.0"
+
+# Nobody reads this code before it ships, so these are errors, not advice. Changes
+# here need the owner, like every Cargo.toml change.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+allow_attributes_without_reason = "deny"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
