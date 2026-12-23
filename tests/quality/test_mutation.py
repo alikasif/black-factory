@@ -31,8 +31,9 @@ def test_timed_out_mutants_count_as_noticed() -> None:
     assert judge_mutants(found, blocking=True).passed
 
 
-def test_a_change_without_code_has_nothing_to_mutate() -> None:
-    result = run_mutants(sandbox=None, diff="", blocking=False)
+def test_a_change_without_code_has_nothing_to_mutate(tmp_path: Path) -> None:
+    """No container is started: the sandbox is never entered."""
+    result = run_mutants(Sandbox(tmp_path, network=False), diff="", blocking=False)
 
     assert result.passed
     assert result.text == "nothing changed"

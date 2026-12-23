@@ -100,7 +100,9 @@ def test_code_that_looks_older_than_the_last_build_is_still_built(
 
 def test_running_out_of_time_is_not_a_test_result(tmp_path: Path) -> None:
     class SlowSandbox(Sandbox):
-        def run(self, command: str, timeout_s: int) -> CommandResult:
+        def run(
+            self, command: str, timeout_s: int, stdin: str | None = None
+        ) -> CommandResult:
             return CommandResult(exit_code=124, output="", timed_out=True)
 
     with pytest.raises(SandboxError, match="out of time"):
