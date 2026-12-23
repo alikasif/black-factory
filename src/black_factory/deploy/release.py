@@ -59,7 +59,11 @@ def switch(
     target.send_traffic(app, new)
     if not AppClient(target.address(app), target.login(app)).wait_healthy():
         _switch_back(target, app, before, "the new version failed after the switch")
-    errors = watch_errors(target, app, new, WATCH_MINUTES)
+    try:
+        errors = watch_errors(target, app, new, WATCH_MINUTES)
+    except HostError as error:
+        reason = f"could not read the new version's error counts ({error})"
+        _switch_back(target, app, before, reason)
     if errors:
         reason = f"{errors} server errors in the watch after the switch"
         _switch_back(target, app, before, reason)

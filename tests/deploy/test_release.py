@@ -62,6 +62,7 @@ class Watch:
     """Stands in for the watch window: records what was watched, answers ``errors``."""
 
     errors: int = 0
+    unreadable: bool = False
     watched: list[tuple[str, str, int]] = field(default_factory=list)
 
 
@@ -71,6 +72,8 @@ def watch(monkeypatch: pytest.MonkeyPatch) -> Watch:
 
     def _watch(target: object, app: str, version: Version, minutes: int) -> int:
         seen.watched.append((app, version.name, minutes))
+        if seen.unreadable:
+            raise HostError("no permission to read metrics")
         return seen.errors
 
     monkeypatch.setattr(release, "watch_errors", _watch)
@@ -175,6 +178,20 @@ def test_a_failed_check_after_the_switch_brings_the_old_version_back(
     host = FakeHost()
 
     with pytest.raises(ReleaseFailed, match="the previous version is back"):
+        switch(host, RELEASE, NEW, _never_older)
+
+    assert host.moves == ["web-prod--pr-7", "web-prod--pr-6"]
+
+
+def test_a_version_that_cannot_be_watched_does_not_keep_the_traffic(
+    health: Health, watch: Watch
+) -> None:
+    watch.unreadable = True
+    host = FakeHost()
+
+    with pytest.raises(
+        ReleaseFailed, match="could not read .* previous version is back"
+    ):
         switch(host, RELEASE, NEW, _never_older)
 
     assert host.moves == ["web-prod--pr-7", "web-prod--pr-6"]
