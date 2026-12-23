@@ -6,23 +6,23 @@ sandbox, so a PR can neither change nor escape its own gates.
 
 import subprocess
 import tempfile
-from collections.abc import Mapping
 from pathlib import Path
 
 from black_factory.quality.coverage import measure_changed_lines
 from black_factory.quality.dependencies import audit
+from black_factory.quality.mutation import run_mutants
 from black_factory.quality.report import StationResult
 from black_factory.repo.workspace import export_app
-from black_factory.rules.change import added_lines
+from black_factory.rules.change import added_lines, app_diff
 from black_factory.sandbox.cargo import fetch_crates
 from black_factory.sandbox.container import Sandbox
 from black_factory.settings.app import AppSettings, load_app_settings
 
 
 def run_stations(
-    work: Path, changed: Mapping[str, set[int]], settings: AppSettings
+    work: Path, app: str, diff: str, settings: AppSettings
 ) -> list[StationResult]:
-    """Every station on the app in ``work``; ``changed`` is by path inside the app.
+    """Every station on the copy of ``app`` in ``work``; ``diff`` is git's, of the repo.
 
     The audit needs the network for its database but runs none of the app's code.
     The app's tests run only without a network.
@@ -31,8 +31,13 @@ def run_stations(
         fetch_crates(sandbox)
         dependencies = audit(sandbox)
     with Sandbox(work, network=False) as sandbox:
-        coverage = measure_changed_lines(sandbox, changed, settings.coverage_floor)
-    return [dependencies, coverage]
+        coverage = measure_changed_lines(
+            sandbox, added_lines(diff, app), settings.coverage_floor
+        )
+        mutation = run_mutants(
+            sandbox, app_diff(diff, app), settings.missed_mutants_block
+        )
+    return [dependencies, coverage, mutation]
 
 
 def judge_quality(main: Path, head: str) -> dict[str, list[StationResult]]:
@@ -45,7 +50,7 @@ def judge_quality(main: Path, head: str) -> dict[str, list[StationResult]]:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             work = Path(folder) / app
             export_app(main, head, f"apps/{app}", work)
-            results[app] = run_stations(work, added_lines(diff, app), settings)
+            results[app] = run_stations(work, app, diff, settings)
     return results
 
 

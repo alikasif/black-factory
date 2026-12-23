@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from black_factory.rules.change import ChangedFile, added_lines, read_change
+from black_factory.rules.change import ChangedFile, added_lines, app_diff, read_change
 
 
 @pytest.fixture
@@ -108,3 +108,18 @@ diff --git a/apps/web/src/gone.rs b/apps/web/src/gone.rs
 
 def test_added_lines_are_read_from_a_diff_by_path_inside_the_app() -> None:
     assert added_lines(DIFF, "web") == {"src/main.rs": {4, 5, 22}, "docs/spec.md": {1}}
+
+
+OUTSIDE = """diff --git a/src/tool.py b/src/tool.py
+--- a/src/tool.py
++++ b/src/tool.py
+@@ -1 +1 @@
+-a/apps/web/x
++b/apps/web/y
+"""
+
+
+def test_the_apps_part_of_a_diff_names_paths_inside_the_app() -> None:
+    part = app_diff(OUTSIDE + DIFF, "web")
+
+    assert part == DIFF.replace("a/apps/web/", "a/").replace("b/apps/web/", "b/")

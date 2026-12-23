@@ -100,9 +100,11 @@ class Sandbox:
     ) -> None:
         docker("rm", "--force", self.name)
 
-    def run(self, command: str, timeout_s: int) -> CommandResult:
+    def run(
+        self, command: str, timeout_s: int, stdin: str | None = None
+    ) -> CommandResult:
         """Run ``command`` with bash in /work, with stderr merged into stdout."""
-        return run_in(self.name, command, timeout_s)
+        return run_in(self.name, command, timeout_s, stdin)
 
     def _run_args(self) -> list[str]:
         cache = self._work.name
