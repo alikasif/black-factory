@@ -14,12 +14,14 @@ from black_factory.agents.karen import KarenItem, KarenReport
 from black_factory.commands import cloud, deploy, gate
 from black_factory.deploy.release import Staged
 from black_factory.deploy.shipment import NotAllowed
+from black_factory.quality.report import StationResult
 from black_factory.targets.container_apps.account import Account
 from black_factory.targets.container_apps.setup import Step
 from black_factory.targets.target import Release, Version
 
 GO_AHEAD = [
-    *("gate", "go-ahead", "--rules=success", "--karen-needed=true"),
+    *("gate", "go-ahead", "--rules=success", "--quality=success"),
+    "--karen-needed=true",
     *("--human=skipped", "--human-needed=false"),
 ]
 ACCOUNT = Account("test subscription", "sub", "tenant", "owner")
@@ -441,3 +443,22 @@ def test_deploy_report_names_the_jobs_that_failed(
     )
 
     assert reported == [("o/r", 7, ["karen"], "https://run")]
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_gate_quality_fails_the_job_when_a_station_stops_the_change(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    passed: bool,
+) -> None:
+    result = StationResult("coverage", passed, True, "3 of 4 changed lines")
+    monkeypatch.setattr(gate, "build_image", lambda *_: None)
+    monkeypatch.setattr(gate, "judge_quality", lambda *_: {"web": [result]})
+
+    if passed:
+        _run(monkeypatch, "gate", "quality", "--head=abc")
+    else:
+        with pytest.raises(SystemExit, match="a quality gate failed"):
+            _run(monkeypatch, "gate", "quality", "--head=abc")
+
+    assert "3 of 4 changed lines" in capsys.readouterr().out

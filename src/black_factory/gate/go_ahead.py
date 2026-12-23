@@ -2,7 +2,12 @@
 
 
 def allowed(
-    rules: str, karen: str, karen_needed: str, human: str, human_needed: str
+    rules: str,
+    quality: str,
+    karen: str,
+    karen_needed: str,
+    human: str,
+    human_needed: str,
 ) -> bool:
     """Whether the PR may merge, given how each job ended.
 
@@ -13,6 +18,7 @@ def allowed(
         return False
     return (
         rules == "success"
+        and quality == "success"
         and _passed(karen, karen_needed)
         and _passed(human, human_needed)
     )

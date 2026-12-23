@@ -5,9 +5,12 @@ accepted: a link could point at any file of this machine, and a ``.git`` folder
 could make git run a command here.
 """
 
+import io
 import os
 import shutil
 import stat
+import subprocess
+import tarfile
 from pathlib import Path
 
 
@@ -49,3 +52,18 @@ def _refuse_unsafe(folder: Path) -> None:
             raise UnsafeFile(entry.path)
         if is_folder:
             _refuse_unsafe(Path(entry.path))
+
+
+def export_app(repo: Path, commit: str, app: str, to: Path) -> None:
+    """Write ``app`` (``apps/<name>``) as it is in ``commit`` to the new folder ``to``.
+
+    Only the files git holds are written: no history, no links outside the folder.
+    """
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", f"{commit}:{app}"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(to, filter="data")
