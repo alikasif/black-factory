@@ -72,3 +72,11 @@ fn a_body_that_is_not_a_note_is_refused() {
     assert_eq!(status, 422);
     assert_eq!(server.get("/notes"), (200, "[]".to_string()));
 }
+
+#[test]
+fn a_list_in_place_of_a_note_is_refused() {
+    let server = common::start();
+    let status = server.post("/notes", r#"["milk"]"#).0;
+    assert_eq!(status, 422);
+    assert_eq!(server.get("/notes"), (200, "[]".to_string()));
+}
