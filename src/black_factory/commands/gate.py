@@ -6,16 +6,22 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from black_factory.agents.karen import decide
+from pydantic import TypeAdapter
+
+from black_factory.agents.karen import goes
+from black_factory.commands.models import add_model_arguments, read_models
 from black_factory.gate.go_ahead import allowed
 from black_factory.gate.karen_job import format_report, judge_change
 from black_factory.gate.quality_job import judge_quality
 from black_factory.gate.rules_job import check_rules, read_ticket
 from black_factory.github.issues import read_issue
 from black_factory.github.pulls import comment, read_karen_report
-from black_factory.quality.report import as_text, stops
+from black_factory.quality.report import StationResult, as_text, stops
 from black_factory.rules.change import read_change
 from black_factory.sandbox.container import SANDBOX_IMAGE, build_image, build_images
+
+# The quality job's results by app, handed to Karen's job.
+_STATIONS = TypeAdapter(dict[str, list[StationResult]])
 
 
 def add_commands(
@@ -36,7 +42,10 @@ def add_commands(
     karen = jobs.add_parser("karen", help="let Karen judge a ticket's PR")
     _add_pull_request(karen)
     karen.add_argument("--pr", required=True, type=int, help="the PR's number")
-    karen.add_argument("--model", required=True, help="Karen's OpenRouter model")
+    add_model_arguments(karen)
+    karen.add_argument(
+        "--stations", required=True, help="the quality job's results, as JSON"
+    )
     karen.set_defaults(run=_karen)
 
     go_ahead = jobs.add_parser("go-ahead", help="decide from the other jobs' results")
@@ -79,11 +88,13 @@ def _karen(args: argparse.Namespace) -> None:
     ticket = read_ticket(args.branch, owner, partial(read_issue, args.repo))
     build_images(main_folder)
     key = os.environ["KAREN_OPENROUTER_KEY"]
-    report = judge_change(main_folder, args.head, ticket, args.model, key)
-    text = format_report(report, args.head)
+    stations = _STATIONS.validate_json(args.stations).get(ticket.app, [])
+    models = read_models(args)
+    judgement = judge_change(main_folder, args.head, ticket, stations, models, key)
+    text = format_report(judgement, args.head)
     print(text)
     comment(args.repo, args.pr, text)
-    if report is None or not decide(report):
+    if not goes(judgement):
         sys.exit("Karen says no")
 
 
@@ -95,6 +106,8 @@ def _quality(args: argparse.Namespace) -> None:
         print(f"# {app}\n{as_text(stations)}\n")
     if not results:
         print("no app changed beyond its documents")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(f"results={_STATIONS.dump_json(results).decode()}\n")
     if any(stops(stations) for stations in results.values()):
         sys.exit("a quality gate failed")
 

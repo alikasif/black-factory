@@ -10,20 +10,29 @@ from typing import Literal
 import pytest
 
 from black_factory import cli
-from black_factory.agents.karen import KarenItem, KarenReport
+from black_factory.agents.checklist import Checklist, ChecklistItem
+from black_factory.agents.karen import Judgement, KarenItem, KarenReport
 from black_factory.commands import cloud, deploy, gate
 from black_factory.deploy.release import Staged
 from black_factory.deploy.shipment import NotAllowed
+from black_factory.gate.karen_job import Models
 from black_factory.quality.report import StationResult
 from black_factory.targets.container_apps.account import Account
 from black_factory.targets.container_apps.setup import Step
 from black_factory.targets.target import Release, Version
+from black_factory.tickets.ticket import Ticket
 
 GO_AHEAD = [
     *("gate", "go-ahead", "--rules=success", "--quality=success"),
     "--karen-needed=true",
     *("--human=skipped", "--human-needed=false"),
 ]
+CHECKLIST = Checklist((ChecklistItem("1", "spec", "answers 200", "GET it", "200"),))
+PULL = [
+    *("--repo=o/r", "--branch=ticket/7", "--head=abc", "--pr=8"),
+    *("--model=m", "--checklist-model=w"),
+]
+STATIONS = StationResult("coverage", passed=True, blocking=True, text="all lines")
 ACCOUNT = Account("test subscription", "sub", "tenant", "owner")
 SHIPMENT = ["deploy", "shipment", "--repo=o/r", "--head=abc", "--merged=def"]
 
@@ -82,21 +91,33 @@ def test_karen_posts_her_report_and_a_no_fails_the_job(
     monkeypatch: pytest.MonkeyPatch, status: Literal["proven", "contradicted"]
 ) -> None:
     posted: list[tuple[str, int, str]] = []
-    report = KarenReport((KarenItem("spec", "answers 200", status, "ran it"),), ())
+    judged: list[tuple[object, ...]] = []
+    item = KarenItem("1", "spec", "answers 200", status, "ran it")
+    judgement = Judgement(CHECKLIST, KarenReport((item,), ()), (STATIONS,))
+
+    def fake_judge(*args: object) -> Judgement:
+        judged.append(args)
+        return judgement
+
     monkeypatch.setattr(gate, "read_karen_report", lambda *_: None)
-    monkeypatch.setattr(gate, "read_ticket", lambda *_: "the ticket")
+    monkeypatch.setattr(
+        gate, "read_ticket", lambda *_: Ticket(7, "web", "a goal", "Slice 1", "")
+    )
     monkeypatch.setattr(gate, "build_images", lambda _: None)
-    monkeypatch.setattr(gate, "judge_change", lambda *_: report)
+    monkeypatch.setattr(gate, "judge_change", fake_judge)
     monkeypatch.setattr(gate, "comment", lambda *args: posted.append(args))
     monkeypatch.setenv("KAREN_OPENROUTER_KEY", "key")
-    pull = ["--repo=o/r", "--branch=ticket/7", "--head=abc", "--pr=8", "--model=m"]
+    stations = json.dumps({"web": [vars(STATIONS)], "other": []})
 
     if status == "proven":
-        _run(monkeypatch, "gate", "karen", *pull)
+        _run(monkeypatch, "gate", "karen", *PULL, f"--stations={stations}")
     else:
         with pytest.raises(SystemExit, match="Karen says no"):
-            _run(monkeypatch, "gate", "karen", *pull)
+            _run(monkeypatch, "gate", "karen", *PULL, f"--stations={stations}")
 
+    ((_, head, _, given, models, key),) = judged
+    assert (head, given, key) == ("abc", [STATIONS], "key")
+    assert models == Models(karen="m", checklist="w")
     ((repo, number, text),) = posted
     assert (repo, number) == ("o/r", 8)
     assert "Commit abc." in text
@@ -107,10 +128,15 @@ def test_karen_never_answers_twice_about_one_commit(
 ) -> None:
     monkeypatch.setattr(gate, "read_karen_report", lambda *_: "her earlier findings")
     monkeypatch.setattr(gate, "judge_change", _must_not_run)
-    pull = ["--repo=o/r", "--branch=ticket/7", "--head=abc", "--pr=8", "--model=m"]
 
     with pytest.raises(SystemExit, match="Karen already said no to abc"):
-        _run(monkeypatch, "gate", "karen", *pull)
+        _run(monkeypatch, "gate", "karen", *PULL, "--stations={}")
+
+
+@pytest.mark.parametrize("model", ["--model=", "--checklist-model= "])
+def test_karen_needs_both_models(monkeypatch: pytest.MonkeyPatch, model: str) -> None:
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, "gate", "karen", *PULL, "--stations={}", model)
 
 
 def test_shipment_tells_the_workflow_which_apps_to_build(
@@ -287,7 +313,8 @@ def test_deploy_stage_adds_each_app_without_traffic(
 
 KAREN_AFTER = [
     *("deploy", "karen", "--repo=o/r", "--pull=7", "--merged=abc"),
-    *("--branch=ticket/3", "--model=m", '--copies={"web": ["https://1", "https://2"]}'),
+    *("--branch=ticket/3", "--model=m", "--checklist-model=w"),
+    '--copies={"web": ["https://1", "https://2"]}',
 ]
 
 
@@ -317,11 +344,12 @@ def test_deploy_karen_posts_her_report_and_a_no_stops_the_release(
     status: Literal["proven", "contradicted"],
 ) -> None:
     judged: list[tuple[object, ...]] = []
-    report = KarenReport((KarenItem("spec", "answers 200", status, "saw it"),), ())
+    item = KarenItem("1", "spec", "answers 200", status, "saw it")
+    judgement = Judgement(CHECKLIST, KarenReport((item,), ()), ())
 
-    def fake_judge(*args: object) -> KarenReport:
+    def fake_judge(*args: object) -> Judgement:
         judged.append(args)
-        return report
+        return judgement
 
     monkeypatch.setattr(deploy, "judge_running", fake_judge)
 
@@ -331,9 +359,10 @@ def test_deploy_karen_posts_her_report_and_a_no_stops_the_release(
         with pytest.raises(SystemExit, match="Karen says no"):
             _run(monkeypatch, *KAREN_AFTER)
 
-    ((_, release, copies, ticket, model, key),) = judged
+    ((_, release, copies, ticket, models, key),) = judged
     assert release == Release("web", 7, "abc")
-    assert (ticket, model, key) == ("the ticket", "m", "key")
+    assert (ticket, key) == ("the ticket", "key")
+    assert models == Models(karen="m", checklist="w")
     assert isinstance(copies, list) and len(copies) == 2
     ((repo, number, text),) = after_merge
     assert (repo, number) == ("o/r", 7)
@@ -356,10 +385,11 @@ def test_deploy_karen_needs_no_ticket_for_the_owners_own_pr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tickets: list[object] = []
-    report = KarenReport((KarenItem("spec", "answers 200", "proven", "saw it"),), ())
+    item = KarenItem("1", "spec", "answers 200", "proven", "saw it")
+    judgement = Judgement(CHECKLIST, KarenReport((item,), ()), ())
     monkeypatch.setattr(deploy, "read_ticket", _must_not_run)
     monkeypatch.setattr(
-        deploy, "judge_running", lambda *args: tickets.append(args[3]) or report
+        deploy, "judge_running", lambda *args: tickets.append(args[3]) or judgement
     )
     owners = [arg.replace("ticket/3", "fix/typo") for arg in KAREN_AFTER]
 
@@ -447,6 +477,7 @@ def test_deploy_report_names_the_jobs_that_failed(
 
 @pytest.mark.parametrize("passed", [True, False])
 def test_gate_quality_fails_the_job_when_a_station_stops_the_change(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     passed: bool,
@@ -454,6 +485,8 @@ def test_gate_quality_fails_the_job_when_a_station_stops_the_change(
     result = StationResult("coverage", passed, True, "3 of 4 changed lines")
     monkeypatch.setattr(gate, "build_image", lambda *_: None)
     monkeypatch.setattr(gate, "judge_quality", lambda *_: {"web": [result]})
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
     if passed:
         _run(monkeypatch, "gate", "quality", "--head=abc")
@@ -462,3 +495,6 @@ def test_gate_quality_fails_the_job_when_a_station_stops_the_change(
             _run(monkeypatch, "gate", "quality", "--head=abc")
 
     assert "3 of 4 changed lines" in capsys.readouterr().out
+    name, _, value = output.read_text().strip().partition("=")
+    assert name == "results"
+    assert json.loads(value) == {"web": [vars(result)]}

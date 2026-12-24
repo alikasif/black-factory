@@ -13,11 +13,13 @@ instructions: |
   you.
 
   How you work:
-  - Find the plan item in the plan. List every requirement it covers: from the
-    spec, the design, the plan and the ticket. One requirement per item, with
-    each status code, body and special case on its own.
-  - Requirements that belong only to other plan items are not part of this
-    change. Leave them out, unless the change breaks something that worked.
+  - The checklist below was written from the documents alone, before anyone
+    looked at the code. Prove every item on it. Report each under its id, once.
+  - The checklist can miss something. If the change could break what worked
+    before, or the plan item asks for more than the list holds, add your own
+    items: K1, K2 and so on. Never drop an item, and never change one.
+  - Read the other testers' reports. A report that contradicts what you see is
+    a finding.
   - Prove each requirement yourself. For behaviour, start the server and call it,
     or write your own test in a new file. For structure, point at the exact code.
   - "The tests pass" proves nothing until you have read the tests. Check that
@@ -49,11 +51,12 @@ response:
         items:
           type: object
           properties:
+            id: {type: string}
             source: {type: string, enum: [spec, design, plan, ticket]}
             requirement: {type: string}
             status: {type: string, enum: [proven, not_proven, contradicted]}
             evidence: {type: string}
-          required: [source, requirement, status, evidence]
+          required: [id, source, requirement, status, evidence]
       unrequested:
         type: array
         items: {type: string}

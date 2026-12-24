@@ -64,6 +64,11 @@ def unlisted_routes(
     ]
 
 
+def listed_endpoints(openapi: Mapping[str, object]) -> str:
+    """Each endpoint of ``openapi`` on a line of its own, such as GET /notes."""
+    return "\n".join(f"{method} {path}" for method, path in _listed(openapi))
+
+
 def _listed(openapi: Mapping[str, object]) -> Iterator[tuple[str, str]]:
     """Each method and path of ``openapi``, such as ("GET", "/notes/{id}")."""
     for path, operations in _items(openapi.get("paths")):

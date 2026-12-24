@@ -2,6 +2,7 @@ import pytest
 
 from black_factory.rules.endpoints import (
     broken_endpoints,
+    listed_endpoints,
     unlisted_routes,
     unnamed_endpoints,
 )
@@ -102,3 +103,9 @@ def test_a_route_that_openapi_does_not_list_is_found() -> None:
     assert unlisted_routes({"src/main.rs": code}, LISTED) == [
         "src/main.rs: the route /notes/count is not in openapi.json"
     ]
+
+
+def test_the_endpoints_openapi_lists_one_a_line() -> None:
+    openapi = {"paths": {"/notes": {"get": {}, "post": {}, "summary": "x"}}}
+
+    assert listed_endpoints(openapi) == "GET /notes\nPOST /notes"

@@ -1,12 +1,16 @@
-"""Karen: believes nothing, and checks a change against the approved documents."""
+"""Karen: believes nothing, and proves a frozen checklist item by item."""
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from pydantic import TypeAdapter, ValidationError
 
+from black_factory.agents.checklist import Checklist, as_text
 from black_factory.agents.goose import AgentFailed, AgentRun, run_agent
+from black_factory.quality.report import StationResult, stops
 from black_factory.sandbox.container import Sandbox
 from black_factory.sandbox.tool_server import Tool, ToolBox
 
@@ -14,6 +18,7 @@ _RECIPE = Path(__file__).parent / "recipes" / "karen.yaml"
 _RUNNING_RECIPE = Path(__file__).parent / "recipes" / "karen_running.yaml"
 _TIMEOUT_S = 1800
 _RUNNING_TIMEOUT_S = 1200  # two tries fit in the one-hour login of her tool
+_HER_OWN = re.compile(r"K\d+")  # items she adds: K1, K2 and so on
 
 
 @dataclass(frozen=True)
@@ -41,8 +46,12 @@ class RunningBrief:
 
 @dataclass(frozen=True)
 class KarenItem:
-    """One requirement and what Karen found out about it."""
+    """One requirement and what Karen found out about it.
 
+    ``id`` is the checklist's, or K1, K2 for what she adds herself.
+    """
+
+    id: str
     source: Literal["spec", "design", "plan", "ticket"]
     requirement: str
     status: Literal["proven", "not_proven", "contradicted"]
@@ -57,13 +66,31 @@ class KarenReport:
     unrequested: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Judgement:
+    """All a go or a no is decided from. None: that agent crashed on every try."""
+
+    checklist: Checklist | None
+    report: KarenReport | None
+    testers: tuple[StationResult, ...]
+
+
 _REPORT = TypeAdapter(KarenReport)
 
 
 def inspect(
-    brief: KarenBrief, sandbox: Sandbox, model: str, max_turns: int, key: str
+    brief: KarenBrief,
+    checklist: Checklist,
+    testers: str,
+    sandbox: Sandbox,
+    model: str,
+    max_turns: int,
+    key: str,
 ) -> KarenReport:
-    """Let Karen inspect the app in ``sandbox``; a malformed answer is AgentFailed."""
+    """Let Karen inspect the app in ``sandbox``; a malformed answer is AgentFailed.
+
+    ``testers`` is the other testers' reports, as text.
+    """
     run = AgentRun(
         recipe=_RECIPE,
         tools=(ToolBox(sandbox.name).run,),
@@ -74,6 +101,8 @@ def inspect(
             "Ticket": brief.goal,
             "Plan item": brief.plan_item,
             "Diff": brief.diff,
+            "Checklist": as_text(checklist),
+            "Other testers' reports": testers or "none",
         },
         model=model,
         max_turns=max_turns,
@@ -83,7 +112,13 @@ def inspect(
 
 
 def inspect_running(
-    brief: RunningBrief, call_app: Tool, model: str, max_turns: int, key: str
+    brief: RunningBrief,
+    checklist: Checklist,
+    testers: str,
+    call_app: Tool,
+    model: str,
+    max_turns: int,
+    key: str,
 ) -> KarenReport:
     """Let Karen test a running app through ``call_app``, her only tool."""
     run = AgentRun(
@@ -95,6 +130,8 @@ def inspect_running(
             "openapi.json": brief.openapi,
             "Ticket": brief.goal or "none: this build was not made for a ticket",
             "Plan item": brief.plan_item or "none",
+            "Checklist": as_text(checklist),
+            "Other testers' reports": testers or "none",
         },
         model=model,
         max_turns=max_turns,
@@ -111,12 +148,31 @@ def _read_report(answer: dict[str, object]) -> KarenReport:
         raise AgentFailed(f"Karen's answer is malformed: {error}") from error
 
 
-def decide(report: KarenReport) -> bool:
-    """Go only if something was checked, all of it is proven, and nothing is extra."""
+def decide(
+    checklist: Checklist, report: KarenReport, testers: Sequence[StationResult]
+) -> bool:
+    """Go only if no tester stops it, every item is proven and nothing is extra.
+
+    Every item on the checklist must be in the report; Karen may add her own.
+    """
+    listed = {item.id for item in checklist.items}
+    reported = {item.id for item in report.items}
     return (
-        len(report.items) > 0
+        bool(listed)
+        and not stops(testers)
+        and listed <= reported
+        and all(name in listed or _HER_OWN.fullmatch(name) for name in reported)
         and all(
             item.status == "proven" and item.evidence.strip() for item in report.items
         )
         and not report.unrequested
+    )
+
+
+def goes(judgement: Judgement) -> bool:
+    """``decide`` on a judgement; a crashed agent is a no."""
+    return (
+        judgement.checklist is not None
+        and judgement.report is not None
+        and decide(judgement.checklist, judgement.report, judgement.testers)
     )

@@ -133,7 +133,7 @@ jobs:
   karen:
     needs: [shipment, stage]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60 # two tries of at most 20 minutes, and the setup
+    timeout-minutes: 70 # the writer's two tries of 5 minutes, Karen's two of 20, the setup
     environment: prod-test
     permissions:
       contents: read
@@ -160,6 +160,7 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           MODEL: ${{ vars.KAREN_MODEL }}
+          CHECKLIST_MODEL: ${{ vars.CHECKLIST_MODEL }}
           PULL: ${{ github.event.pull_request.number }}
           MERGED: ${{ github.event.pull_request.merge_commit_sha }}
           # Through the environment: a branch name may contain shell code.
@@ -168,7 +169,8 @@ jobs:
         run: |
           uv run --locked --no-dev black-factory deploy karen \
             --repo "$GITHUB_REPOSITORY" --pull "$PULL" --merged "$MERGED" \
-            --branch "$BRANCH" --copies "$COPIES" --model "$MODEL"
+            --branch "$BRANCH" --copies "$COPIES" --model "$MODEL" \
+            --checklist-model "$CHECKLIST_MODEL"
 
   # Only after Karen's go: all traffic to the version she tested, and back to the
   # previous one if it fails right after the switch: /health, then a 10-minute
