@@ -7,7 +7,8 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from black_factory.agents.karen import decide
+from black_factory.agents.karen import goes
+from black_factory.commands.models import add_model_arguments, read_models
 from black_factory.deploy.app_client import AppClient
 from black_factory.deploy.failure import open_issue
 from black_factory.deploy.karen_check import judge_running
@@ -50,7 +51,7 @@ def add_commands(
     karen.add_argument("--merged", required=True, help="the PR's merge commit")
     karen.add_argument("--branch", required=True, help="the PR's branch")
     karen.add_argument("--copies", required=True, help="as deploy stage wrote them")
-    karen.add_argument("--model", required=True)
+    add_model_arguments(karen)
     karen.set_defaults(run=_karen)
 
     switching = jobs.add_parser("switch", help="after Karen's go: all traffic to it")
@@ -107,11 +108,12 @@ def _karen(args: argparse.Namespace) -> None:
         login = _target(app).login(app)
         copies = [AppClient(url, login) for url in urls]
         release = Release(app, args.pull, args.merged)
-        report = judge_running(Path.cwd(), release, copies, ticket, args.model, key)
-        text = format_report(report, args.merged)
+        models = read_models(args)
+        judgement = judge_running(Path.cwd(), release, copies, ticket, models, key)
+        text = format_report(judgement, args.merged)
         print(text)
         comment(args.repo, args.pull, text)
-        if report is None or not decide(report):
+        if not goes(judgement):
             sys.exit(f"Karen says no to {app}")
 
 

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from black_factory.agents import goose
+from black_factory.agents.checklist import Checklist, ChecklistItem
 from black_factory.agents.goose import AgentFailed
 from black_factory.agents.karen import (
     KarenBrief,
@@ -14,10 +15,19 @@ from black_factory.agents.karen import (
     inspect,
     inspect_running,
 )
+from black_factory.quality.report import StationResult
 from black_factory.sandbox.container import Sandbox
 from tests.fake_model import FakeModel, Reply, call
 
-PROVEN = KarenItem("spec", "GET /notes answers 200", "proven", "ran it, got 200")
+PROVEN = KarenItem("1", "spec", "GET /notes answers 200", "proven", "ran it, got 200")
+CHECKLIST = Checklist(
+    (
+        ChecklistItem("1", "spec", "GET /notes answers 200", "GET it", "answers 200"),
+        ChecklistItem("2", "spec", "ids count up", "POST twice", "count up from 1"),
+    )
+)
+BOTH = (PROVEN, replace(PROVEN, id="2"))
+PASSED = StationResult("mutation", passed=True, blocking=True, text="all caught")
 BRIEF = KarenBrief(
     spec="the spec",
     design="the design",
@@ -28,31 +38,64 @@ BRIEF = KarenBrief(
 )
 
 
-def test_go_when_everything_is_proven() -> None:
-    assert decide(KarenReport(items=(PROVEN, PROVEN), unrequested=()))
+@pytest.mark.parametrize(
+    "report",
+    [
+        KarenReport(items=BOTH, unrequested=()),
+        KarenReport(items=(*BOTH, replace(PROVEN, id="K1")), unrequested=()),
+        KarenReport(items=(*BOTH, PROVEN), unrequested=()),
+    ],
+    ids=["the list", "and her own", "one id twice"],
+)
+def test_go_when_every_item_is_proven(report: KarenReport) -> None:
+    report_only = replace(PASSED, passed=False, blocking=False)
+
+    assert decide(CHECKLIST, report, (PASSED, report_only))
 
 
 @pytest.mark.parametrize(
     "report",
     [
-        KarenReport(items=(), unrequested=()),
+        KarenReport(items=(PROVEN,), unrequested=()),
+        KarenReport(items=(*BOTH, replace(PROVEN, id="3")), unrequested=()),
         KarenReport(
-            items=(PROVEN, replace(PROVEN, status="not_proven")), unrequested=()
+            items=(*BOTH, replace(PROVEN, status="not_proven")), unrequested=()
         ),
         KarenReport(
-            items=(PROVEN, replace(PROVEN, status="contradicted")), unrequested=()
+            items=(*BOTH, replace(PROVEN, id="K1", status="contradicted")),
+            unrequested=(),
         ),
-        KarenReport(items=(PROVEN, replace(PROVEN, evidence=" \n")), unrequested=()),
-        KarenReport(items=(PROVEN,), unrequested=("GET /notes/count",)),
+        KarenReport(items=(*BOTH, replace(PROVEN, evidence=" \n")), unrequested=()),
+        KarenReport(items=BOTH, unrequested=("GET /notes/count",)),
     ],
-    ids=["nothing checked", "not proven", "contradicted", "no evidence", "unrequested"],
+    ids=[
+        "an id missing",
+        "an id not on the list",
+        "not proven",
+        "her own contradicted",
+        "no evidence",
+        "unrequested",
+    ],
 )
 def test_no_go(report: KarenReport) -> None:
-    assert not decide(report)
+    assert not decide(CHECKLIST, report, (PASSED,))
+
+
+def test_no_go_when_a_blocking_tester_failed() -> None:
+    report = KarenReport(items=BOTH, unrequested=())
+
+    assert not decide(CHECKLIST, report, (replace(PASSED, passed=False),))
+
+
+def test_no_go_on_an_empty_checklist_whatever_she_proved() -> None:
+    report = KarenReport(items=(replace(PROVEN, id="K1"),), unrequested=())
+
+    assert not decide(Checklist(()), report, ())
 
 
 def _answer(**changes: object) -> Reply:
     item = {
+        "id": "1",
         "source": "spec",
         "requirement": "GET /notes answers 200",
         "status": "proven",
@@ -64,7 +107,9 @@ def _answer(**changes: object) -> Reply:
 def _ask(model: FakeModel, work: Path, monkeypatch: pytest.MonkeyPatch) -> KarenReport:
     monkeypatch.setattr(goose, "OPENROUTER", model.url)
     with model, Sandbox(work, network=False) as sandbox:
-        return inspect(BRIEF, sandbox, "fake/model", max_turns=3, key="k")
+        return inspect(
+            BRIEF, CHECKLIST, "the testers' reports", sandbox, "fake/model", 3, "k"
+        )
 
 
 @pytest.mark.docker
@@ -79,7 +124,7 @@ def test_karen_gets_the_documents_and_only_one_working_tool(
     assert report == KarenReport(items=(PROVEN,), unrequested=("x",))
     assert model.offered_tools() == {"sandbox__run", "final_output", "load_skill"}
     prompt = str(model.requests[0]["messages"])
-    for text in vars(BRIEF).values():
+    for text in [*vars(BRIEF).values(), "count up from 1", "the testers' reports"]:
         assert text in prompt
 
 
@@ -118,11 +163,15 @@ def test_karen_on_a_running_app_gets_the_documents_and_only_call_app(
     monkeypatch.setattr(goose, "OPENROUTER", model.url)
 
     with model:
-        report = inspect_running(RUNNING, call_app, "fake/model", 3, key="k")
+        report = inspect_running(
+            RUNNING, CHECKLIST, "the testers' reports", call_app, "fake/model", 3, "k"
+        )
 
     assert report == KarenReport(items=(PROVEN,), unrequested=("x",))
     assert sent == [("GET", "/notes")]
     assert model.offered_tools() == {"sandbox__call_app", "final_output", "load_skill"}
     prompt = str(model.requests[0]["messages"])
-    for text in vars(RUNNING).values():
+    for text in [*vars(RUNNING).values(), "count up from 1", "the testers' reports"]:
         assert text in prompt
+    # what needs an untouched app is checked before anything changes it
+    assert "before any request that changes it" in str(model.requests[0])

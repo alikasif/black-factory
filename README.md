@@ -1,7 +1,8 @@
 # black-factory
 
 Turns a ticket into merged code for small Rust web apps. A coder writes the change, a
-reviewer reads it, and Karen checks it against the approved spec, design and plan.
+reviewer reads it. A checklist writer, who never sees the code, lists from the approved
+spec, design and plan what must be true; Karen must prove every item on that list.
 GitHub merges it only with her go. Risky changes also wait for the owner.
 
 ## Run it
@@ -45,7 +46,8 @@ After a merge that changes a deployed app, the workflow `Deploy`:
 1. pushes its image to `ghcr.io/alikasif/black-factory/<app>`;
 2. adds it as a new version without traffic, named after the PR
    (`<app>-prod--pr-<number>`), plus two copies for Karen's tests;
-3. lets Karen test her copy; her report is posted on the PR;
+3. lets Karen test her copy against a checklist written from the merge commit's
+   documents; her report and the checklist are posted on the PR;
 4. on her go, moves all traffic to the new version. If `/health` fails right after,
    the previous version gets the traffic back. Her copies are switched off.
 
@@ -68,7 +70,10 @@ GitHub, choose Package settings, Change visibility, Public, then "Re-run failed 
 
 - `uv run pytest` runs the free tests. They need Docker.
 - `uv run pytest -m live` uses paid models. Run it after every Goose upgrade.
-- `uv run python tests/trial/score.py karen <model>` scores a model as Karen. Run it
-  whenever her model or her instructions change.
+- `uv run python tests/trial/score.py karen <model> <checklist model>` scores a model
+  as Karen, on checklists by the second model. Run it whenever her model, the
+  writer's model or their instructions change.
+- The repository variables `KAREN_MODEL` and `CHECKLIST_MODEL` name the two models on
+  GitHub. A Karen job with either one empty fails.
 - Workflows may only use the trigger `pull_request_target`. The repository's Actions
   policy refuses every other one, because a PR could otherwise fake the checks.
