@@ -75,7 +75,7 @@
             "in": "path",
             "required": true,
             "description": "The id of the note to read",
-            "schema": { "type": "integer", "minimum": 1, "maximum": 18446744073709551615 }
+            "schema": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
           }
         ],
         "responses": {
@@ -105,7 +105,7 @@
             "in": "path",
             "required": true,
             "description": "The id of the note to delete",
-            "schema": { "type": "integer", "minimum": 1, "maximum": 18446744073709551615 }
+            "schema": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
           }
         ],
         "responses": {
