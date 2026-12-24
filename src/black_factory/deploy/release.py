@@ -9,6 +9,8 @@ from black_factory.deploy.watch import watch_errors
 from black_factory.targets.target import HostError, Release, Target, Version
 
 WATCH_MINUTES = 10  # after the switch; any server error moves traffic back
+# Copies of a new version: one per try of Karen's, one per tester.
+COPIES = ("try1", "try2", "contract", "uat")
 
 
 class ReleaseFailed(Exception):
@@ -17,17 +19,17 @@ class ReleaseFailed(Exception):
 
 @dataclass(frozen=True)
 class Staged:
-    """A new version without traffic, and Karen's two copies of it."""
+    """A new version without traffic, and its copies by role, as in COPIES."""
 
     new: Version
-    karen_copies: tuple[Version, Version]
+    copies: dict[str, Version]
 
 
 def stage(target: Target, release: Release, image: str) -> Staged:
-    """Add the new version without traffic, check it, then add Karen's copies.
+    """Add the new version without traffic, check it, then add the copies.
 
-    Her copies are separate, so her test notes never reach the version that later
-    gets traffic, and each of her two tries starts empty.
+    The copies are separate, so test notes never reach the version that later
+    gets traffic, and each of Karen's tries and each tester starts empty.
     """
     name = f"pr-{release.pull}"
     new = target.add_version(release, image, name)
@@ -36,8 +38,10 @@ def stage(target: Target, release: Release, image: str) -> Staged:
             f"{release.app}: the new version never answered /health; "
             "the previous one still has all traffic"
         )
-    copies = tuple(target.add_version(release, image, f"{name}-try{n}") for n in (1, 2))
-    return Staged(new, (copies[0], copies[1]))
+    copies = {
+        role: target.add_version(release, image, f"{name}-{role}") for role in COPIES
+    }
+    return Staged(new, copies)
 
 
 def switch(

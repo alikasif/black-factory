@@ -8,11 +8,13 @@ import pytest
 from black_factory.agents.checklist import Checklist, ChecklistBrief, ChecklistItem
 from black_factory.agents.goose import AgentFailed
 from black_factory.agents.karen import Judgement, KarenItem, KarenReport, RunningBrief
+from black_factory.agents.uat import UatBrief, UatFlow, UatReport
 from black_factory.deploy import karen_check
 from black_factory.deploy.app_client import AppClient
-from black_factory.deploy.karen_check import judge_running
+from black_factory.deploy.karen_check import Copies, judge_running
 from black_factory.gate import karen_job
 from black_factory.gate.karen_job import Models
+from black_factory.quality.report import StationResult
 from black_factory.targets.target import Release
 from black_factory.tickets.ticket import Ticket
 
@@ -21,6 +23,34 @@ CHECKLIST = Checklist((ChecklistItem("1", "spec", "answers 200", "GET it", "200"
 TICKET = Ticket(number=7, app="web", goal="a goal", plan_item="an item", done_test="")
 MODELS = Models(karen="m", checklist="w")
 OPENAPI = '{"paths": {"/notes": {"get": {}, "post": {}}}}'
+CONTRACT = StationResult("contract", True, True, "No issues found")
+UAT = StationResult("uat", True, True, "works: add a note")
+
+
+def _copies(*karen: str) -> Copies:
+    return Copies(
+        karen=[AppClient(url, "login") for url in karen],
+        contract=AppClient("https://contract", "login"),
+        uat=AppClient("https://uat", "login"),
+    )
+
+
+@pytest.fixture(autouse=True)
+def testers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, object]]:
+    """Both testers as fakes that pass; each call is kept."""
+    calls: list[tuple[str, object]] = []
+
+    def contract(app: AppClient, openapi: str) -> StationResult:
+        calls.append(("contract", (app.url, openapi)))
+        return CONTRACT
+
+    def uat(brief: object, call_app: object, model: str, *_: object) -> object:
+        calls.append(("uat", (brief, model)))
+        return UatReport((UatFlow("add a note", "works", "201"),), ())
+
+    monkeypatch.setattr(karen_check, "run_contract", contract)
+    monkeypatch.setattr(karen_check, "try_as_user", uat)
+    return calls
 
 
 @pytest.fixture
@@ -79,13 +109,13 @@ def test_the_documents_come_from_the_merge_commit(
         return REPORT
 
     monkeypatch.setattr(karen_check, "inspect_running", fake_karen)
-    copies = [AppClient("https://one", "login"), AppClient("https://two", "login")]
+    copies = _copies("https://one", "https://two")
 
     judgement = judge_running(
-        folder, Release("web", 3, merged), copies, TICKET, MODELS, "k"
+        folder, Release("web", 3, merged), copies, TICKET, MODELS, "u", "k"
     )
 
-    assert judgement == Judgement(CHECKLIST, REPORT, ())
+    assert judgement == Judgement(CHECKLIST, REPORT, (CONTRACT, UAT))
     (brief,) = briefs
     assert (brief.spec, brief.plan) == ("spec merged", "plan merged")
     assert brief.openapi == OPENAPI.replace("/notes", "/merged")
@@ -120,13 +150,13 @@ def test_a_crash_gets_one_more_try_on_the_second_copy(
         return REPORT
 
     monkeypatch.setattr(karen_check, "inspect_running", crashes_once)
-    copies = [AppClient("https://one", "l"), AppClient("https://two", "l")]
+    copies = _copies("https://one", "https://two")
 
     judgement = judge_running(
-        folder, Release("web", 3, merged), copies, None, MODELS, "k"
+        folder, Release("web", 3, merged), copies, None, MODELS, "u", "k"
     )
     assert judgement.report == REPORT
-    assert used == [copies[0].call_app, copies[1].call_app]
+    assert used == [copies.karen[0].call_app, copies.karen[1].call_app]
 
 
 def test_two_crashes_are_no_report_on_one_checklist(
@@ -140,10 +170,119 @@ def test_two_crashes_are_no_report_on_one_checklist(
         raise AgentFailed("crashed")
 
     monkeypatch.setattr(karen_check, "inspect_running", crashes)
-    copies = [AppClient("https://one", "l"), AppClient("https://two", "l")]
+    copies = _copies("https://one", "https://two")
 
     judgement = judge_running(
-        folder, Release("web", 3, merged), copies, None, MODELS, "k"
+        folder, Release("web", 3, merged), copies, None, MODELS, "u", "k"
     )
-    assert judgement == Judgement(CHECKLIST, None, ())
+    assert judgement == Judgement(CHECKLIST, None, (CONTRACT, UAT))
     assert len(written) == 1
+
+
+@pytest.mark.usefixtures("written")
+def test_both_testers_run_on_their_own_copies_and_karen_reads_them(
+    main: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    testers: list[tuple[str, object]],
+) -> None:
+    folder, merged = main
+    told: list[str] = []
+
+    def fake_karen(brief: object, checklist: object, text: str, *_: object) -> object:
+        told.append(text)
+        return REPORT
+
+    monkeypatch.setattr(karen_check, "inspect_running", fake_karen)
+
+    judge_running(
+        folder,
+        Release("web", 3, merged),
+        _copies("https://one"),
+        TICKET,
+        MODELS,
+        "u",
+        "k",
+    )
+
+    merged_openapi = OPENAPI.replace("/notes", "/merged")
+    assert dict(testers) == {
+        "contract": ("https://contract", merged_openapi),
+        "uat": (UatBrief("spec merged", merged_openapi, "a goal"), "u"),
+    }
+    (text,) = told
+    assert "## contract: passed\nNo issues found" in text
+    assert "## uat: passed\nworks: add a note" in text
+
+
+@pytest.mark.usefixtures("written")
+def test_a_crashed_uat_tester_is_a_failed_tester(
+    main: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, merged = main
+
+    def crashes(*_: object) -> object:
+        raise AgentFailed("crashed")
+
+    monkeypatch.setattr(karen_check, "try_as_user", crashes)
+    monkeypatch.setattr(karen_check, "inspect_running", lambda *_: REPORT)
+
+    judgement = judge_running(
+        folder,
+        Release("web", 3, merged),
+        _copies("https://one"),
+        None,
+        MODELS,
+        "u",
+        "k",
+    )
+
+    assert judgement.testers[1] == StationResult(
+        "uat", False, True, "the UAT tester crashed"
+    )
+
+
+def test_without_a_checklist_the_testers_still_count(
+    main: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, merged = main
+    monkeypatch.setattr(karen_check, "checklist_for", lambda *_: None)
+
+    judgement = judge_running(
+        folder,
+        Release("web", 3, merged),
+        _copies("https://one"),
+        None,
+        MODELS,
+        "u",
+        "k",
+    )
+
+    assert judgement == Judgement(None, None, (CONTRACT, UAT))
+
+
+@pytest.mark.usefixtures("written")
+def test_the_testers_text_for_karen_is_capped(
+    main: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, merged = main
+    told: list[str] = []
+    long = StationResult("contract", False, True, "x" * 50_000)
+    monkeypatch.setattr(karen_check, "run_contract", lambda *_: long)
+
+    def fake_karen(brief: object, checklist: object, text: str, *_: object) -> object:
+        told.append(text)
+        return REPORT
+
+    monkeypatch.setattr(karen_check, "inspect_running", fake_karen)
+
+    judge_running(
+        folder,
+        Release("web", 3, merged),
+        _copies("https://one"),
+        None,
+        MODELS,
+        "u",
+        "k",
+    )
+
+    assert len(told[0]) <= 12_000

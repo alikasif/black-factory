@@ -54,7 +54,8 @@
                 ],
                 "properties": {
                   "text": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "\\S"
                   }
                 }
               }
@@ -72,8 +73,28 @@
               }
             }
           },
+          "400": {
+            "description": "The web framework's standard answer to a body it cannot read",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The web framework's standard answer to a body that is not JSON",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The text is empty or only white space",
+            "description": "The text is empty or only white space; or, from the web framework, a body without a text",
             "content": {
               "application/json": {
                 "schema": {
@@ -86,6 +107,11 @@
                       "const": "text is empty"
                     }
                   }
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

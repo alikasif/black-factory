@@ -1,4 +1,4 @@
-"""The two models a Karen job needs, as command-line arguments."""
+"""The models a Karen job needs, as command-line arguments."""
 
 import argparse
 
@@ -10,6 +10,13 @@ def add_model_arguments(job: argparse.ArgumentParser) -> None:
     job.add_argument("--model", required=True, type=_named, help="Karen's model")
     job.add_argument(
         "--checklist-model", required=True, type=_named, help="the writer's model"
+    )
+
+
+def add_uat_model_argument(job: argparse.ArgumentParser) -> None:
+    """``--uat-model``: only the job after a merge has a UAT tester."""
+    job.add_argument(
+        "--uat-model", required=True, type=_named, help="the UAT tester's model"
     )
 
 

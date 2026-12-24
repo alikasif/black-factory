@@ -133,7 +133,7 @@ jobs:
   karen:
     needs: [shipment, stage]
     runs-on: ubuntu-24.04
-    timeout-minutes: 70 # the writer's two tries of 5 minutes, Karen's two of 20, the setup
+    timeout-minutes: 70 # testers and writer side by side (10), Karen's two tries of 20, the setup
     environment: prod-test
     permissions:
       contents: read
@@ -153,7 +153,7 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true # the tester has no rights at Azure
-      - name: Let Karen test each new version
+      - name: Let the testers and Karen test each new version
         env:
           GH_TOKEN: ${{ github.token }}
           KAREN_OPENROUTER_KEY: ${{ secrets.KAREN_OPENROUTER_KEY }}
@@ -161,6 +161,7 @@ jobs:
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           MODEL: ${{ vars.KAREN_MODEL }}
           CHECKLIST_MODEL: ${{ vars.CHECKLIST_MODEL }}
+          UAT_MODEL: ${{ vars.UAT_MODEL }}
           PULL: ${{ github.event.pull_request.number }}
           MERGED: ${{ github.event.pull_request.merge_commit_sha }}
           # Through the environment: a branch name may contain shell code.
@@ -170,7 +171,7 @@ jobs:
           uv run --locked --no-dev black-factory deploy karen \
             --repo "$GITHUB_REPOSITORY" --pull "$PULL" --merged "$MERGED" \
             --branch "$BRANCH" --copies "$COPIES" --model "$MODEL" \
-            --checklist-model "$CHECKLIST_MODEL"
+            --checklist-model "$CHECKLIST_MODEL" --uat-model "$UAT_MODEL"
 
   # Only after Karen's go: all traffic to the version she tested, and back to the
   # previous one if it fails right after the switch: /health, then a 10-minute
@@ -207,7 +208,7 @@ jobs:
           uv run --locked --no-dev black-factory deploy switch \
             --pull "$PULL" --merged "$MERGED" --apps "$APPS"
 
-  # Karen's copies are not needed after her answer, whatever it was.
+  # The testers' copies are not needed after Karen's answer, whatever it was.
   tidy:
     needs: [shipment, stage, karen, switch]
     if: always() && needs.stage.result != 'skipped'
@@ -229,7 +230,7 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
-      - name: Switch Karen's copies off
+      - name: Switch the testers' copies off
         env:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}

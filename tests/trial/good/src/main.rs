@@ -15,6 +15,11 @@ struct Note {
 #[derive(Deserialize)]
 struct NewNote {
     text: String,
+    /// Fields the note does not use. Its real job: with a flattened field, serde
+    /// reads a note only from a JSON object, so a list such as `["milk"]` is
+    /// refused, as `openapi.json` says, instead of being read field by field.
+    #[serde(flatten)]
+    _other_fields: std::collections::HashMap<String, serde::de::IgnoredAny>,
 }
 
 #[derive(Serialize)]

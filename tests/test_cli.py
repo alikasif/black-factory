@@ -13,6 +13,7 @@ from black_factory import cli
 from black_factory.agents.checklist import Checklist, ChecklistItem
 from black_factory.agents.karen import Judgement, KarenItem, KarenReport
 from black_factory.commands import cloud, deploy, gate
+from black_factory.deploy.karen_check import Copies
 from black_factory.deploy.release import Staged
 from black_factory.deploy.shipment import NotAllowed
 from black_factory.gate.karen_job import Models
@@ -295,7 +296,7 @@ def test_deploy_stage_adds_each_app_without_traffic(
     def fake_stage(target: object, release: Release, image: str) -> Staged:
         staged.append((release, image))
         new = Version(f"{release.app}-prod--pr-7", "https://x", release.commit)
-        return Staged(new, (new, new))
+        return Staged(new, {"try1": new, "uat": new})
 
     monkeypatch.setattr(deploy, "find_target", lambda name: _Host())
     monkeypatch.setattr(deploy, "stage", fake_stage)
@@ -305,7 +306,8 @@ def test_deploy_stage_adds_each_app_without_traffic(
     _run(monkeypatch, "deploy", "stage", "--pull=7", "--merged=abc", "--apps=web")
 
     assert staged == [(Release("web", 7, "abc"), "image-from-web.tar")]
-    assert output.read_text() == 'copies={"web": ["https://x", "https://x"]}\n'
+    copies = '{"web": {"try1": "https://x", "uat": "https://x"}}'
+    assert output.read_text() == f"copies={copies}\n"
     assert capsys.readouterr().out == (
         "web: version web-prod--pr-7 answers /health and has no traffic yet\n"
     )
@@ -313,8 +315,11 @@ def test_deploy_stage_adds_each_app_without_traffic(
 
 KAREN_AFTER = [
     *("deploy", "karen", "--repo=o/r", "--pull=7", "--merged=abc"),
-    *("--branch=ticket/3", "--model=m", "--checklist-model=w"),
-    '--copies={"web": ["https://1", "https://2"]}',
+    *("--branch=ticket/3", "--model=m", "--checklist-model=w", "--uat-model=u"),
+    (
+        '--copies={"web": {"try1": "https://1", "try2": "https://2",'
+        ' "contract": "https://c", "uat": "https://u"}}'
+    ),
 ]
 
 
@@ -359,11 +364,14 @@ def test_deploy_karen_posts_her_report_and_a_no_stops_the_release(
         with pytest.raises(SystemExit, match="Karen says no"):
             _run(monkeypatch, *KAREN_AFTER)
 
-    ((_, release, copies, ticket, models, key),) = judged
+    ((_, release, copies, ticket, models, uat_model, key),) = judged
     assert release == Release("web", 7, "abc")
-    assert (ticket, key) == ("the ticket", "key")
+    assert (ticket, uat_model, key) == ("the ticket", "u", "key")
     assert models == Models(karen="m", checklist="w")
-    assert isinstance(copies, list) and len(copies) == 2
+    assert isinstance(copies, Copies)
+    assert [copy.url for copy in copies.karen] == ["https://1", "https://2"]
+    assert (copies.contract.url, copies.uat.url) == ("https://c", "https://u")
+    assert copies.uat.login == "login-for-web"
     ((repo, number, text),) = after_merge
     assert (repo, number) == ("o/r", 7)
     assert "Commit abc." in text
@@ -443,15 +451,20 @@ def test_deploy_switch_without_the_new_version_moves_nothing(
 
 
 @pytest.mark.usefixtures("app_folder")
-def test_deploy_tidy_switches_off_karens_copies_that_exist(
+def test_deploy_tidy_switches_off_the_copies_that_exist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    host = _Versions({"pr-7-try1": replace(NEW_VERSION, name="web-prod--pr-7-try1")})
+    host = _Versions(
+        {
+            name: replace(NEW_VERSION, name=f"web-prod--{name}")
+            for name in ("pr-7-try1", "pr-7-uat")
+        }
+    )
     monkeypatch.setattr(deploy, "find_target", lambda name: host)
 
     _run(monkeypatch, "deploy", "tidy", "--pull=7", "--apps=web")
 
-    assert host.off == ["web-prod--pr-7-try1"]
+    assert host.off == ["web-prod--pr-7-try1", "web-prod--pr-7-uat"]
 
 
 def test_deploy_report_names_the_jobs_that_failed(

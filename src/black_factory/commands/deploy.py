@@ -8,11 +8,15 @@ from functools import partial
 from pathlib import Path
 
 from black_factory.agents.karen import goes
-from black_factory.commands.models import add_model_arguments, read_models
+from black_factory.commands.models import (
+    add_model_arguments,
+    add_uat_model_argument,
+    read_models,
+)
 from black_factory.deploy.app_client import AppClient
 from black_factory.deploy.failure import open_issue
-from black_factory.deploy.karen_check import judge_running
-from black_factory.deploy.release import ReleaseFailed, stage, switch
+from black_factory.deploy.karen_check import Copies, judge_running
+from black_factory.deploy.release import COPIES, ReleaseFailed, stage, switch
 from black_factory.deploy.shipment import check_go, find_apps, is_older
 from black_factory.gate.karen_job import format_report
 from black_factory.gate.rules_job import read_ticket
@@ -52,6 +56,7 @@ def add_commands(
     karen.add_argument("--branch", required=True, help="the PR's branch")
     karen.add_argument("--copies", required=True, help="as deploy stage wrote them")
     add_model_arguments(karen)
+    add_uat_model_argument(karen)
     karen.set_defaults(run=_karen)
 
     switching = jobs.add_parser("switch", help="after Karen's go: all traffic to it")
@@ -60,7 +65,7 @@ def add_commands(
     switching.add_argument("--apps", required=True, help="as deploy shipment listed")
     switching.set_defaults(run=_switch)
 
-    tidy = jobs.add_parser("tidy", help="switch Karen's copies off")
+    tidy = jobs.add_parser("tidy", help="switch the testers' copies off")
     tidy.add_argument("--pull", type=int, required=True, help="the merged PR")
     tidy.add_argument("--apps", required=True, help="as deploy shipment listed")
     tidy.set_defaults(run=_tidy)
@@ -82,13 +87,13 @@ def _shipment(args: argparse.Namespace) -> None:
 
 
 def _stage(args: argparse.Namespace) -> None:
-    copies: dict[str, list[str]] = {}
+    copies: dict[str, dict[str, str]] = {}
     for app in args.apps.split():
         target = _target(app)
         release = Release(app, args.pull, args.merged)
         image = target.store_image(release, args.images / f"{app}.tar")
         staged = stage(target, release, image)
-        copies[app] = [copy.url for copy in staged.karen_copies]
+        copies[app] = {role: copy.url for role, copy in staged.copies.items()}
         print(
             f"{app}: version {staged.new.name} answers /health and has no traffic yet"
         )
@@ -106,10 +111,16 @@ def _karen(args: argparse.Namespace) -> None:
     key = os.environ["KAREN_OPENROUTER_KEY"]
     for app, urls in json.loads(args.copies).items():
         login = _target(app).login(app)
-        copies = [AppClient(url, login) for url in urls]
+        copies = Copies(
+            karen=[AppClient(urls[role], login) for role in ("try1", "try2")],
+            contract=AppClient(urls["contract"], login),
+            uat=AppClient(urls["uat"], login),
+        )
         release = Release(app, args.pull, args.merged)
         models = read_models(args)
-        judgement = judge_running(Path.cwd(), release, copies, ticket, models, key)
+        judgement = judge_running(
+            Path.cwd(), release, copies, ticket, models, args.uat_model, key
+        )
         text = format_report(judgement, args.merged)
         print(text)
         comment(args.repo, args.pull, text)
@@ -131,8 +142,8 @@ def _switch(args: argparse.Namespace) -> None:
 def _tidy(args: argparse.Namespace) -> None:
     for app in args.apps.split():
         target = _target(app)
-        for n in (1, 2):
-            copy = target.find_version(app, f"pr-{args.pull}-try{n}")
+        for role in COPIES:
+            copy = target.find_version(app, f"pr-{args.pull}-{role}")
             if copy is not None:  # a failed run may not have made it
                 target.switch_off(app, copy)
 
