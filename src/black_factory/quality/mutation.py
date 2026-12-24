@@ -30,12 +30,21 @@ def run_mutants(sandbox: Sandbox, diff: str, blocking: bool) -> StationResult:
         text = f"cargo mutants could not finish:\n{run.output[-_KEEP:].strip()}"
         return StationResult("mutation", False, blocking, text)
     found = {
-        outcome: sandbox.run(f"cat {_OUT}/mutants.out/{outcome}.txt", 30)
-        .output.strip()
-        .splitlines()
+        outcome: _read_list(sandbox, outcome)
         for outcome in ("caught", "missed", "timeout", "unviable")
     }
     return judge_mutants(found, blocking)
+
+
+def _read_list(sandbox: Sandbox, outcome: str) -> list[str]:
+    """The mutants with ``outcome``.
+
+    With no mutant at all, cargo-mutants writes no list: a missing list is empty,
+    not its error message.
+    """
+    path = f"{_OUT}/mutants.out/{outcome}.txt"
+    listed = sandbox.run(f"if [ -f {path} ]; then cat {path}; fi", 30).output
+    return listed.strip().splitlines()
 
 
 def judge_mutants(found: Mapping[str, list[str]], blocking: bool) -> StationResult:
