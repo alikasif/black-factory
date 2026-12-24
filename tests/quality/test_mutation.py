@@ -73,3 +73,30 @@ def test_a_real_run_finds_changed_code_no_test_notices(
 
     assert result.passed == passed, result.text
     assert not result.text.startswith("0 mutants"), result.text
+
+
+@pytest.mark.docker
+@pytest.mark.usefixtures("sandbox_image")
+def test_a_change_with_no_function_to_mutate_passes(tmp_path: Path) -> None:
+    """cargo-mutants then writes none of its lists; a missing list is empty."""
+    work = tmp_path / "notes-api"
+    copy_app_out(FIXTURES, "notes-api", work)
+    main = work / "src" / "main.rs"
+    main.write_text(
+        main.read_text(encoding="utf-8") + "\n// a comment, no code\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    end = len(main.read_text(encoding="utf-8").splitlines())
+    diff = (
+        "--- a/src/main.rs\n+++ b/src/main.rs\n"
+        f"@@ -{end - 1},0 +{end - 1},2 @@\n+\n+// a comment, no code\n"
+    )
+    with Sandbox(work, network=True) as sandbox:
+        fetch_crates(sandbox)
+
+    with Sandbox(work, network=False) as sandbox:
+        result = run_mutants(sandbox, diff, blocking=True)
+
+    assert result.passed, result.text
+    assert result.text.startswith("0 mutants"), result.text
