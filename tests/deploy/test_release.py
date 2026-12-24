@@ -103,14 +103,17 @@ def health(monkeypatch: pytest.MonkeyPatch) -> Health:
     return seen
 
 
-def test_the_new_version_and_karens_two_copies_are_added(health: Health) -> None:
+def test_the_new_version_and_a_copy_for_each_tester_are_added(health: Health) -> None:
     host = FakeHost()
 
     staged = stage(host, RELEASE, IMAGE)
 
-    assert host.added == [f"pr-7 {IMAGE}", f"pr-7-try1 {IMAGE}", f"pr-7-try2 {IMAGE}"]
+    copies = ["try1", "try2", "contract", "uat"]
+    assert host.added == [f"pr-7 {IMAGE}", *(f"pr-7-{c} {IMAGE}" for c in copies)]
     assert staged.new.name == "pr-7"
-    assert [copy.name for copy in staged.karen_copies] == ["pr-7-try1", "pr-7-try2"]
+    assert {role: copy.name for role, copy in staged.copies.items()} == {
+        role: f"pr-7-{role}" for role in copies
+    }
     assert health.checked == [("https://pr-7", "login-for-web")]
 
 

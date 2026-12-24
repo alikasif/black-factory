@@ -26,6 +26,15 @@ class AppClient:
         self._url = url
         self._login = login
 
+    @property
+    def url(self) -> str:
+        return self._url
+
+    @property
+    def login(self) -> str:
+        """For a tool that sends its own requests; never print it."""
+        return self._login
+
     def wait_healthy(self) -> bool:
         """Whether ``/health`` answers 200 within four minutes."""
         deadline = time.monotonic() + _HEALTHY_WITHIN_S
