@@ -36,7 +36,7 @@
               "schema": {
                 "type": "object",
                 "required": ["text"],
-                "properties": { "text": { "type": "string" } }
+                "properties": { "text": { "type": "string", "pattern": "\\S" } }
               }
             }
           }
@@ -48,10 +48,19 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/Note" } }
             }
           },
+          "400": {
+            "description": "The web framework's standard answer to a body it cannot read",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
+          "415": {
+            "description": "The web framework's standard answer to a body that is not JSON",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
           "422": {
-            "description": "The text is empty or only white space",
+            "description": "The text is empty or only white space; or, from the web framework, a body without a text",
             "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } }
+              "application/json": { "schema": { "$ref": "#/components/schemas/Error" } },
+              "text/plain": { "schema": { "type": "string" } }
             }
           }
         }
@@ -66,7 +75,7 @@
             "in": "path",
             "required": true,
             "description": "The id of the note to read",
-            "schema": { "type": "integer", "minimum": 1 }
+            "schema": { "type": "integer", "minimum": 1, "maximum": 18446744073709551615 }
           }
         ],
         "responses": {
@@ -75,6 +84,10 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/Note" } }
             }
+          },
+          "400": {
+            "description": "The web framework's standard answer to an id it cannot read",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
           },
           "404": {
             "description": "There is no note with that id",
@@ -92,11 +105,15 @@
             "in": "path",
             "required": true,
             "description": "The id of the note to delete",
-            "schema": { "type": "integer", "minimum": 1 }
+            "schema": { "type": "integer", "minimum": 1, "maximum": 18446744073709551615 }
           }
         ],
         "responses": {
           "204": { "description": "The note is deleted" },
+          "400": {
+            "description": "The web framework's standard answer to an id it cannot read",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
           "404": {
             "description": "There is no note with that id",
             "content": {
